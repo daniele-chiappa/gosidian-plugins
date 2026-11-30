@@ -2,7 +2,7 @@
 # a window of its own for the notes type: team. The page is TypeScript and
 # three.js, built here with Vite (its tests run first); the server is Go,
 # compiled on the build platform for the target one (the CI builds amd64).
-FROM --platform=$BUILDPLATFORM node:24-alpine AS page
+FROM --platform=$BUILDPLATFORM node:26-alpine AS page
 WORKDIR /w
 COPY web/package.json web/package-lock.json ./
 # No install scripts: none of the page's packages needs one.
