@@ -4,6 +4,21 @@ The changes of the `preview` plugin, newest first. A tag
 `preview/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-preview:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.1.5] — 2026-11-30
+
+hono and its Node server at versions that fix their advisories; nothing
+changes in the code or for gosidian. The manifest is the same but for the
+version.
+
+### Security
+- **@hono/node-server** 2.1.3 → 2.1.7 and **hono** 4.13.12 → 4.13.18, which the
+  MCP SDK brings: two advisories of the server (GHSA-jpvv-r467-5p4w,
+  GHSA-qv5m-9pm6-hqp3, moderate) and five of hono (GHSA-4m76-xfj5-7975,
+  GHSA-h7mg-cq63-vhpq, GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v,
+  moderate; GHSA-3gg2-335m-rxc6, low). The plugin reaches only the
+  server's conversion of Node's requests, through the SDK's HTTP
+  transport; hono's router, middleware and helpers are not used.
+
 ## [0.1.4] — 2026-11-23
 
 The image built again from its bases, with the packages of its Alpine

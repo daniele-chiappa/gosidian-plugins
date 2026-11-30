@@ -4,6 +4,30 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.5.8] — 2026-11-30
+
+Fixes for the advisories of what the image holds; nothing changes for
+gosidian. The manifest is the same but for the version.
+
+### Security
+- **Debian's security updates**, which the image takes when it is built
+  again: gpgme 1.24.2-3+deb13u1 (CVE-2026-129975, high), krb5
+  1.21.3-5+deb13u2 (CVE-2026-107364, high, and seventeen more), glibc
+  2.41-12+deb13u5 (CVE-2026-19499 and CVE-2026-5435, high, and twelve
+  more), and the updates of nghttp2, freetype, libvisio, libzstd, libeot
+  and shadow.
+- **opentelemetry-api** 1.45.1 → 1.45.2
+  ([GHSA-mf5v-w3w3-f6cg](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg),
+  medium), which mcp brings: parsing a long `traceparent` took quadratic
+  time, and mcp's server reads one from the `_meta` of every request.
+
+### Changed
+- LibreOffice 26.8.3 from trixie-backports (was 26.8.2), and OpenSSL
+  3.5.9 from trixie.
+
+### Known limits
+- libxml2 keeps its advisories until Debian fixes them in trixie.
+
 ## [0.5.7] — 2026-11-16
 
 Fixes for the advisories of what the image holds; nothing changes for

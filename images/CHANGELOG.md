@@ -4,6 +4,22 @@ The changes of the `images` plugin, newest first. A tag
 `images/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-images:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.4] — 2026-11-30
+
+The image built again from its bases; nothing changes in the code or for
+gosidian. The manifest is the same but for the version.
+
+### Security
+- **libxml2** 2.13.9-r3 → 2.13.9-r5 (CVE-2026-11979, CVE-2026-86138,
+  CVE-2026-86139, CVE-2026-86140, CVE-2026-86142 and CVE-2026-86143,
+  high, and six more) and **expat** 2.10.0-r0 → 2.11.0-r0 (three
+  advisories), from Alpine's repository.
+
+### Changed
+- The Dockerfile declares `TARGETOS` and `TARGETARCH` without a value, so
+  a build for another platform compiles the binary for it; a default won
+  over the platform. The published image is for amd64, as before.
+
 ## [0.2.3] — 2026-11-23
 
 The image built again from its bases, with the packages of its Alpine

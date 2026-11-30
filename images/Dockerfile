@@ -8,8 +8,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 COPY scripts/licenses.sh ./scripts/
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# The platform BuildKit builds for, declared without a value: a default
+# would win over it. The legacy builder leaves them empty, and Go builds
+# for its own platform.
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" -o /out/gosidian-images . \

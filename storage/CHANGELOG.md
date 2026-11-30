@@ -4,6 +4,29 @@ The changes of the `storage` plugin, newest first. A tag
 `storage/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-storage:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.6] — 2026-11-30
+
+Dependency updates for advisories, and an arm64 image that starts;
+nothing changes for gosidian. The manifest is the same but for the
+version.
+
+### Fixed
+- **The arm64 image held the amd64 binary**, from 0.2.0 to 0.2.5, so on
+  an arm64 host the container did not start (`exec format error`): the
+  Dockerfile's default for `TARGETARCH` won over the platform BuildKit
+  builds for. It is declared without a value now, and the build stops if
+  the binary's machine is not the image's architecture.
+
+### Security
+- **OpenTelemetry for Go** 1.45.0 → 1.47.0
+  ([GHSA-q7gw-24fr-5p69](https://github.com/advisories/GHSA-q7gw-24fr-5p69),
+  medium, and GO-2026-6975), which Google's API library brings to
+  rclone's Google Drive backend: an attribute's length limit did not hold
+  for a value made of U+FFFD runes, and parsing the W3C baggage of a
+  request could allocate far more memory than the request held.
+- **golang.org/x/net** 0.61.0 → 0.62.0 (GO-2026-6860 and GO-2026-6866, in
+  its `html` package, which the plugin does not call).
+
 ## [0.2.5] — 2026-11-23
 
 The image built again from its bases, with the packages of its Alpine

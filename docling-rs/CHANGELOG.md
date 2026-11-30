@@ -5,6 +5,20 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.1.2] — 2026-11-30
+
+Fixes for the advisories of what the image holds; nothing changes for
+gosidian. The manifest is the same but for the version.
+
+### Security
+- **Debian's security updates**, which the image takes when it is built
+  again: glibc 2.41-12+deb13u5 (CVE-2026-19499 and CVE-2026-5435, high,
+  and twelve more), and the updates of libzstd and shadow.
+- **opentelemetry-api** 1.45.1 → 1.45.2
+  ([GHSA-mf5v-w3w3-f6cg](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg),
+  medium), which mcp brings: parsing a long `traceparent` took quadratic
+  time, and mcp's server reads one from the `_meta` of every request.
+
 ## [0.1.1] — 2026-11-16
 
 ### Changed

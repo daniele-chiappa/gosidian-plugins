@@ -1,15 +1,19 @@
 # gosidian-storage: remote stores as sources of gosidian's IN folders,
 # read with rclone in the process.
-# Compiled on the build platform for the target one (amd64, arm64): no
-# emulation, and nothing runs in the final stage.
+# Compiled on the build platform for the target one (amd64, arm64): Go
+# needs no emulation; the final stage runs only apk and the check of the
+# binary.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 COPY scripts/licenses.sh ./scripts/
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# The platform BuildKit builds for, declared without a value: a default
+# wins over it, and up to 0.2.5 the arm64 image held the amd64 binary. The
+# legacy builder leaves them empty, and Go builds for its own platform.
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=dev
 # timetzdata: the time zones inside the binary, for an image without tzdata.
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags timetzdata \
@@ -30,6 +34,10 @@ LABEL org.opencontainers.image.title="gosidian-storage" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=build /out/gosidian-storage /usr/local/bin/gosidian-storage
+# The binary is for the image's platform: the machine in its ELF header
+# (x86-64 3e00, aarch64 b700) against apk's architecture.
+RUN m=$(od -An -tx1 -j18 -N2 /usr/local/bin/gosidian-storage | tr -d ' \n') a=$(apk --print-arch) \
+ && case "$a:$m" in x86_64:3e00|aarch64:b700) ;; *) echo "gosidian-storage is not built for $a ($m)"; exit 1 ;; esac
 # The licenses of Go and of the modules in the binary, and what they are.
 COPY --from=build /out/licenses /licenses
 COPY THIRD_PARTY_NOTICES.md /licenses/
