@@ -1,7 +1,7 @@
 # gosidian-pi: a gosidian plugin whose node runs a pi agent (pi.dev) on the
 # files a pipeline hands it. Node runs the TypeScript sources as they are
 # (type stripping): there is no build step.
-FROM node:24-alpine
+FROM node:26-alpine
 # The base's packages at their latest fixes: an image tag lags the Alpine
 # repository (on 2026-11-20 alpine:3.24 still had zlib 1.3.2-r1, the repository 1.4-r0).
 RUN apk upgrade --no-cache
