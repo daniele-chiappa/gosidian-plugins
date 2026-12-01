@@ -6,16 +6,16 @@ others, unmodified, under their own licenses.
 
 ## Node packages
 
-[pi](https://pi.dev) (`@earendil-works/pi-coding-agent` 1.1.0, MIT, by
+[pi](https://pi.dev) (`@earendil-works/pi-coding-agent` 1.5.2, MIT, by
 Earendil Inc. and contributors), the
 [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-(MIT), ajv (MIT), yaml (ISC), zod (MIT), and the packages they need: 234
+(MIT), ajv (MIT), yaml (ISC), zod (MIT), and the packages they need: 211
 in all, as `package-lock.json` pins them.
-- MIT: 165;
-- Apache-2.0: 36;
+- MIT: 139;
+- Apache-2.0: 38;
 - BSD-3-Clause: 15;
 - ISC: 13;
-- BlueOak-1.0.0: 2;
+- BlueOak-1.0.0: 3;
 - BSD-2-Clause: 1;
 - 0BSD: 1;
 - Unlicense: 1 (`fast-sha256`).

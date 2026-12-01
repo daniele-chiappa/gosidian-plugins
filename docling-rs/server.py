@@ -75,7 +75,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.1.1")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.1.3")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("CONVERT_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("CONVERT_MAX_REF_BYTES", str(512 << 20)))
@@ -225,7 +225,7 @@ _engine = ""
 
 
 def engine_version() -> str:
-    """docling-rs as it names itself (docling-rs 2.82.1 ...), asked once."""
+    """docling-rs as it names itself (docling-rs 2.89.1 ...), asked once."""
     global _engine
     if not _engine:
         try:

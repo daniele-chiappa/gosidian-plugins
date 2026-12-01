@@ -6,6 +6,46 @@ section here.
 
 ## [Unreleased]
 
+## [0.4.6] — 2026-12-01
+
+cross-spawn at a version that fixes its advisory, and pi 1.5.2, whose
+minimatch fixes its own: 0.4.5, with pi 1.5.2 alone, was not published.
+Nothing changes in the plugin's code or for gosidian. The manifest is the
+same but for the version.
+
+### Security
+- **cross-spawn** 7.0.6 → 7.1.2
+  ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m),
+  critical), which pi, its MCP adapter and the MCP SDK bring: on Windows,
+  an argument passed to a batch file through `cmd.exe` could break out of
+  its quotes and run other commands. The plugin runs only in its Linux
+  image, where cross-spawn hands the command to Node unchanged; the fix
+  comes out at once all the same. pi pins 7.0.6 (up to 1.7.0), so an
+  override in package.json takes 7.1.2.
+- **minimatch** 10.2.6 → 11.0.3
+  ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+  medium), which pi brings: a pattern of many brace groups expanded into
+  an amplified set of parts. 10.x has no fix; pi takes 11 from 1.5.0.
+
+### Changed
+- **pi** (`@earendil-works/pi-coding-agent`) 1.1.0 → 1.5.2. Its breaking
+  changes are for extensions, themes and the SDK, which the plugin does
+  not use (`--no-extensions`). An OpenAI-compatible endpoint no longer
+  gets `"tools": []` once a step's tools are off, which vLLM 0.20 and
+  later refused.
+- **undici** 8.12.2 → 8.12.3, now pinned by pi itself: the override of
+  0.3.4 is gone.
+- 211 Node packages in the image, 234 before (THIRD_PARTY_NOTICES.md).
+
+### Known limits
+- crossbeam-channel, crossbeam-epoch, memmap2 and anyhow, inside
+  Alpine's ripgrep and fd, keep their advisories until Alpine builds
+  those tools again.
+
+## [0.4.5] — 2026-11-30
+
+Tagged but not published: pi 1.5.2 came out with 0.4.6, above.
+
 ## [0.4.4] — 2026-11-30
 
 hono and its Node server at versions that fix their advisories; nothing

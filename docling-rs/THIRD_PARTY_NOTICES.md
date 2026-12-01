@@ -8,11 +8,17 @@ this folder adds are in the image under `/licenses`.
 ## docling.rs
 
 The `docling-rs` binary (`/usr/local/bin/docling-rs`) is
-[docling.rs](https://github.com/docling-project/docling.rs) 2.82.1, MIT,
+[docling.rs](https://github.com/docling-project/docling.rs) 2.89.1, MIT,
 copied from the project's own image
-`ghcr.io/docling-project/docling-rs:2.82.1`. It links ONNX Runtime (MIT)
+`ghcr.io/docling-project/docling-rs:2.89.1`. It links ONNX Runtime (MIT)
 and the Rust crates its repository lists (`Cargo.lock`), under their own
 permissive licenses.
+
+The binary holds data from Adobe, compiled in, with which it reads the
+glyph names of PDF fonts: the Adobe Glyph List and the ITC Zapf Dingbats
+Glyph List (BSD-3-Clause, Adobe Systems Incorporated), and tables derived
+from the Adobe Core 14 AFM files. Their notices, as docling.rs ships them,
+are in `/licenses/adobe-glyph-list.txt`.
 
 ## The models
 

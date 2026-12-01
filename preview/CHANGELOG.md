@@ -4,6 +4,19 @@ The changes of the `preview` plugin, newest first. A tag
 `preview/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-preview:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.1.6] — 2026-12-01
+
+cross-spawn at a version that fixes its advisory; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **cross-spawn** 7.0.6 → 7.1.2, which the MCP SDK brings
+  ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m),
+  critical): on Windows, an argument passed to a batch file through
+  `cmd.exe` could break out of its quotes and run other commands. The
+  plugin runs only in its Linux image, where cross-spawn hands the command
+  to Node unchanged; the fix comes out at once all the same.
+
 ## [0.1.5] — 2026-11-30
 
 hono and its Node server at versions that fix their advisories; nothing

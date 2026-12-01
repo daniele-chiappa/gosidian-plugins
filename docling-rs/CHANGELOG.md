@@ -5,6 +5,30 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.1.3] — 2026-12-01
+
+### Changed
+- **docling.rs 2.89.1** (from 2.82.1). An old `.doc` keeps the pictures
+  anchored in its table cells, such as an icon beside its label: on our
+  benchmark the pictures found on `.doc` pages go from 0.40 to 1.00 (the
+  docling plugin, through LibreOffice: 0.83), and the whole benchmark gives
+  908 pictures instead of 338. The engine also reads more of some PDFs
+  (fonts without widths, overprinted text, a hyphen that ends a line), of
+  docx (rows inside content controls, nested tables, equations) and of
+  xlsx (pictures of `IMAGE()`). On the benchmark 10 documents of 44
+  change, one table more is found in a docx, and every other score stays
+  where it was. The manifest is the same but for the version.
+- **Adobe's notices**: docling.rs now compiles in the Adobe Glyph List and
+  tables derived from Adobe's font files, with which it reads the glyph
+  names of PDF fonts. Their notice is in the image, in
+  `/licenses/adobe-glyph-list.txt`, and named in `THIRD_PARTY_NOTICES.md`.
+
+### Known limits
+- The limit of 0.1.0 on old `.doc` files (fewer pictures than through
+  LibreOffice) is gone. A metafile (EMF, WMF) still comes out without its
+  file, and a Word figure with drawings over it is still not sent through
+  PDF: the docling plugin is the one for those.
+
 ## [0.1.2] — 2026-11-30
 
 Fixes for the advisories of what the image holds; nothing changes for

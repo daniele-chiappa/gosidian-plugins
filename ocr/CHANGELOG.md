@@ -4,6 +4,20 @@ The changes of the `ocr` plugin, newest first. A tag `ocr/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-ocr:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.1] — 2026-12-01
+
+Fixes for the advisories of what the image holds; nothing changes for
+gosidian. The manifest is the same but for the version.
+
+### Security
+- **opentelemetry-api** 1.45.1 → 1.45.2
+  ([GHSA-mf5v-w3w3-f6cg](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg),
+  medium), which mcp brings: parsing a long `traceparent` took quadratic
+  time, and mcp's server reads one from the `_meta` of every request.
+- **Debian's security updates**, which the image takes when it is built
+  again: libzstd 1.5.7+dfsg-1+deb13u1 (CVE-2026-124851) and shadow
+  1:4.17.4-2+deb13u1 (CVE-2026-135901).
+
 ## [0.2.0] — 2026-11-20
 
 Tables with spanned cells as markdown grids on request, blank pages that

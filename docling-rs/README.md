@@ -20,12 +20,12 @@ our benchmark of 30 pages and 14 office documents (manuals and procedures:
 text PDFs, scans, Word, Excel and slides) the whole run took 60 s against
 303 s, at most 1.3 GB of memory (1.7 GB with OCR), and read:
 
-| | docling-rs 0.1.1 (docling.rs 2.82.1) | docling 0.5.6 (docling 2.138) |
+| | docling-rs 0.1.3 (docling.rs 2.89.1) | docling 0.5.6 (docling 2.138) |
 |---|---|---|
 | text PDFs: text / tables | 0.96 / 0.83 | 0.97 / 0.88 |
 | scans, with OCR: text | 0.94 | 0.89 |
 | Word read as a file: text / headings / tables | 0.98 / 0.81 / 0.98 | 0.99 / 0.81 / 1.00 |
-| old `.doc` read as a file: headings / pictures found | 0.90 / 0.40 | 0.74 / 0.83 |
+| old `.doc` read as a file: headings / pictures found | 0.90 / 1.00 | 0.74 / 0.83 |
 | slides: speaker notes | 1.00 | 1.00 |
 | Excel: cells | 0.94 | 0.94 |
 
@@ -34,9 +34,6 @@ rather than a guarantee.
 
 ## Where docling is still the one to use
 
-- **Old `.doc` files with many pictures.** docling.rs reads a `.doc`
-  itself and finds fewer of its pictures than LibreOffice does (the row
-  above). The docling plugin turns it into docx first.
 - **Word figures with drawings over them** (arrows, callouts, text boxes on
   a picture). The docling plugin sends such a document through PDF, which
   keeps the figure whole (`office: auto`); this plugin has no LibreOffice,
@@ -91,7 +88,7 @@ gosidian.
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.2
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.3
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true
