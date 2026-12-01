@@ -4,6 +4,17 @@ The changes of the `images` plugin, newest first. A tag
 `images/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-images:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.5] — 2026-12-01
+
+The image built again from its bases, with the packages of its Alpine
+base upgraded; nothing changes in the code or for gosidian. The manifest
+is the same but for the version.
+
+### Security
+- **OpenSSL** 3.5.9-r1 → 3.5.9-r2 (CVE-2026-107493 and CVE-2026-124709,
+  high) and **apk-tools** 3.0.9 → 3.0.11: the Dockerfile runs
+  `apk upgrade`, since `alpine:3.24` lags the repository's fixes.
+
 ## [0.2.4] — 2026-11-30
 
 The image built again from its bases; nothing changes in the code or for
