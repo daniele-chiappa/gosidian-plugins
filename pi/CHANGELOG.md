@@ -6,6 +6,24 @@ section here.
 
 ## [Unreleased]
 
+## [0.4.7] — 2026-12-02
+
+minimatch at a version that fixes its advisories, and the MCP SDK's
+patch release. Nothing changes in the plugin's code or for gosidian. The
+manifest is the same but for the version.
+
+### Security
+- **minimatch** 11.0.3 → 11.0.9
+  ([GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+  high; [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75)
+  and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
+  moderate), which pi brings: a long wildcard pattern took quadratic time
+  to compile. pi 1.5.2 pins 11.0.3, so an override in package.json takes
+  11.0.9, the latest over two weeks old.
+
+### Changed
+- **@modelcontextprotocol/sdk** 1.32.1 → 1.32.2.
+
 ## [0.4.6] — 2026-12-01
 
 cross-spawn at a version that fixes its advisory, and pi 1.5.2, whose

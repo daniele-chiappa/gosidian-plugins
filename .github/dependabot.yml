@@ -307,6 +307,11 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    ignore:
+      # The Node plugins stay on Node 24, LTS until April 2028 (decided on
+      # 2026-12-01): a new major moves them all by hand, together.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   # The GitHub Actions of the workflows
   - package-ecosystem: "github-actions"
