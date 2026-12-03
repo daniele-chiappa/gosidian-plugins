@@ -4,6 +4,18 @@ The changes of the `database` plugin, newest first. A tag
 `database/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-database:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.6.6] — 2026-12-03
+
+The image built again from its bases, with the packages of its Alpine
+base upgraded; nothing changes in the code or for gosidian. The manifest
+is the same but for the version.
+
+### Security
+- **OpenSSL** 3.5.9-r2 → 3.5.10-r0 (CVE-2026-107494, CVE-2026-121482 and
+  CVE-2026-84786, high) and **busybox** 1.37.0-r31 → 1.37.0-r32
+  (CVE-2026-140044, high): the Dockerfile runs `apk upgrade`, since
+  `alpine:3.24` lags the repository's fixes.
+
 ## [0.6.5] — 2026-12-01
 
 The image built again from its bases, with the packages of its Alpine

@@ -319,7 +319,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 
 ```bash
 docker build --build-arg VERSION=0.4.7 --build-context kit=agent-kit -t gosidian-pi:0.4.7 pi/
-pi/scripts/test.sh                # types and tests in node:24-alpine, with git
+pi/scripts/test.sh                # types and tests in the image's Node, with git
 pi/scripts/separation-test.sh     # the image as in production: users, secrets, links, leftovers, a repository, gosidian's MCP
 ```
 

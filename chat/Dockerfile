@@ -3,7 +3,7 @@
 # gosidian. The widget is TypeScript built here into chat.js; the server is
 # Go, compiled on the build platform for the target one (the CI builds
 # amd64).
-FROM --platform=$BUILDPLATFORM node:24-alpine AS widget
+FROM --platform=$BUILDPLATFORM node:24.22.3-alpine AS widget
 WORKDIR /w
 COPY widget/package.json widget/package-lock.json ./
 RUN npm ci --no-audit --no-fund

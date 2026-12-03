@@ -19,6 +19,8 @@
 #   IMAGE=gosidian-notify:0.1.0 notify/scripts/separation-test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 IMAGE=${IMAGE:-}
 NTFY_IMAGE=binwiederhier/ntfy:v2.28.0
 MAILPIT_IMAGE=axllent/mailpit:v1.31.4
@@ -35,7 +37,7 @@ if [ -z "$IMAGE" ]; then
 	IMAGE=gosidian-notify:test
 	docker build -q -t "$IMAGE" "$DIR" >/dev/null
 fi
-[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app node:24-alpine npm ci --ignore-scripts --no-audit --no-fund >/dev/null
+[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app "$NODE" npm ci --ignore-scripts --no-audit --no-fund >/dev/null
 docker network create --internal "$NAME" >/dev/null
 docker volume create "$NAME-state" >/dev/null
 
@@ -87,7 +89,7 @@ chmod 644 "$TMP/preset.yaml"
 
 docker run -d --name "$NAME-harness" --network "$NAME" --network-alias harness \
 	-u "$(id -u):$(id -g)" -e HOME=/tmp -e SEP_BOT="$BOT" -e SEP_NTFY_TOKEN="$NTFY_TOKEN" -e SEP_SMTP_PASS="$SMTP_PASS" -e SEP_KEY="$KEY" \
-	-v "$DIR":/app:ro -v "$TMP/out":/out -w /app node:24-alpine node /app/scripts/separation-harness.ts >/dev/null
+	-v "$DIR":/app:ro -v "$TMP/out":/out -w /app "$NODE" node /app/scripts/separation-harness.ts >/dev/null
 docker run -d --name "$NAME-plugin" --network "$NAME" --network-alias notify \
 	--cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp:mode=1777 --pids-limit 256 \
 	-e GOSIDIAN_PLUGIN_TOKEN=t0k-separation \

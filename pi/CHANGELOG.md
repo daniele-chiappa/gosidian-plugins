@@ -6,6 +6,14 @@ section here.
 
 ## [Unreleased]
 
+### Changed
+- **Node** 24.23.0 → 24.22.3: the Dockerfile names `node:24.22.3-alpine`
+  instead of `node:24-alpine`, which follows Node's latest release (24.23.0
+  came out on 2026-11-30, and 0.4.7 took it); Dependabot proposes the next
+  one after its two weeks.
+- `scripts/test.sh` and the separation test, and the CI, take the Node of
+  the Dockerfile: the tests run on the Node the image ships.
+
 ## [0.4.7] — 2026-12-02
 
 minimatch at a version that fixes its advisories, and the MCP SDK's

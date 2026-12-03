@@ -1,5 +1,5 @@
 #!/bin/sh
-# The plugin's type check and tests in a throwaway node:24-alpine, beside a
+# The plugin's type check and tests in a throwaway container of the image's Node, beside a
 # Playwright server of the version of playwright-core (package.json) in a
 # container of Microsoft's image, on a network of their own: the browser
 # reaches the tests' HTTP servers at the name "tests". The tests run as a
@@ -13,6 +13,8 @@
 #   preview/scripts/test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 PW=$(sed -n 's/.*"playwright-core": "\([0-9.]*\)".*/\1/p' "$DIR/package.json")
 NAME=preview-test-$$
 cleanup() {
@@ -35,7 +37,7 @@ if [ -z "${PREVIEW_TEST_NO_PLAYWRIGHT:-}" ]; then
 fi
 docker run --rm --network "$NAME" --network-alias tests -e HOME=/tmp -e npm_config_update_notifier=false -e OWNER="$(id -u):$(id -g)" \
 	-e PREVIEW_TEST_PLAYWRIGHT_WS="$WS" -e PREVIEW_TEST_HOST=tests \
-	-v "${SRC_MOUNT:-$DIR}":/app -w /app node:24-alpine \
+	-v "${SRC_MOUNT:-$DIR}":/app -w /app "$NODE" \
 	sh -c 'rc=0
 		{ npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run check \
 			&& adduser -D -u 19999 tester && su tester -s /bin/sh -c "PREVIEW_TEST_PLAYWRIGHT_WS=$PREVIEW_TEST_PLAYWRIGHT_WS PREVIEW_TEST_HOST=$PREVIEW_TEST_HOST npm test"; } || rc=$?

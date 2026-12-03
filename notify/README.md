@@ -453,7 +453,7 @@ show`, then `gosidian plugin accept`).
 ```yaml
 services:
   notify:
-    image: ghcr.io/daniele-chiappa/gosidian-notify:0.2.5
+    image: ghcr.io/daniele-chiappa/gosidian-notify:0.2.6
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${NOTIFY_TOKEN:?}
@@ -509,8 +509,8 @@ for `send` and `ask`).
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.2.5 -t gosidian-notify:0.2.5 notify/
-notify/scripts/test.sh              # types and tests in node:24-alpine, beside a real ntfy and a Mailpit
+docker build --build-arg VERSION=0.2.6 -t gosidian-notify:0.2.6 notify/
+notify/scripts/test.sh              # types and tests in the image's Node, beside a real ntfy and a Mailpit
 notify/scripts/separation-test.sh   # the image as in production, on a network with no way out
 ```
 

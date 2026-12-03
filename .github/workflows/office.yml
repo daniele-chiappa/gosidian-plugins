@@ -56,10 +56,15 @@ jobs:
       - name: go test
         run: go test -race -count=1 .
 
+      - name: The Node of the image
+        id: node
+        working-directory: .
+        run: echo "version=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { split($i, v, /[:-]/); print v[2]; exit } }' office/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: ${{ steps.node.outputs.version }}
 
       - name: The page
         # No install scripts: none of the page's packages needs one.

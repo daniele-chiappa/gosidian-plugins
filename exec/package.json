@@ -1,6 +1,6 @@
 {
   "name": "gosidian-exec",
-  "version": "0.1.2",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "description": "A gosidian plugin whose node runs a script or a command in its sandbox, or on a host of its preset over SSH",

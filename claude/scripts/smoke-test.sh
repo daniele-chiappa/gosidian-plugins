@@ -12,6 +12,8 @@
 #   IMAGE=gosidian-claude:0.1.0 TOKEN_FILE=… claude/scripts/smoke-test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 IMAGE=${IMAGE:-gosidian-claude:lab}
 TOKEN_FILE=${TOKEN_FILE:?the file of a subscription token (claude setup-token)}
 NAME=claude-smoke-$$
@@ -21,7 +23,7 @@ cleanup() {
 	docker volume rm "$NAME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app node:24-alpine npm ci --ignore-scripts --no-audit --no-fund >/dev/null
+[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app "$NODE" npm ci --ignore-scripts --no-audit --no-fund >/dev/null
 docker network create "$NAME" >/dev/null
 docker volume create "$NAME" >/dev/null
 docker run -d --name "$NAME" --network "$NAME" --network-alias claude-plugin \
@@ -34,7 +36,7 @@ docker run -d --name "$NAME" --network "$NAME" --network-alias claude-plugin \
 	"$IMAGE" >/dev/null
 status=0
 docker run --rm --network "$NAME" -u "$(id -u):$(id -g)" -e HOME=/tmp \
-	-v "$DIR":/app:ro -w /app node:24-alpine node scripts/smoke.ts || status=$?
+	-v "$DIR":/app:ro -w /app "$NODE" node scripts/smoke.ts || status=$?
 left=$(docker exec "$NAME" sh -c 'ls /tmp/gosidian-claude | wc -l; ps -o user= | grep -c "^agent" || true' | tr '\n' ' ')
 echo "after the steps, folders and agent processes: $left"
 [ "$left" = "0 0 " ] || status=1

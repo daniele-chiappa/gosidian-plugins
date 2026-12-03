@@ -17,6 +17,8 @@
 #   IMAGE=gosidian-preview:0.1.0 preview/scripts/separation-test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 IMAGE=${IMAGE:-}
 PW=$(sed -n 's/.*"playwright-core": "\([0-9.]*\)".*/\1/p' "$DIR/package.json")
 NAME=preview-separation-$$
@@ -32,7 +34,7 @@ if [ -z "$IMAGE" ]; then
 	IMAGE=gosidian-preview:test
 	docker build -q -t "$IMAGE" "$DIR" >/dev/null
 fi
-[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app node:24-alpine npm ci --ignore-scripts --no-audit --no-fund >/dev/null
+[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app "$NODE" npm ci --ignore-scripts --no-audit --no-fund >/dev/null
 docker network create "$NAME" >/dev/null
 docker volume create "$NAME-open" >/dev/null
 docker volume create "$NAME-self" >/dev/null
@@ -62,7 +64,7 @@ docker logs "$NAME-pw" 2>&1 | grep -q "Listening on" || { echo "FAIL: the Playwr
 
 docker run --rm --name "$NAME-harness" --network "$NAME" --network-alias harness \
 	-u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app:ro -w /app \
-	node:24-alpine node /app/scripts/separation-harness.ts
+	"$NODE" node /app/scripts/separation-harness.ts
 
 fail=0
 for p in open self; do

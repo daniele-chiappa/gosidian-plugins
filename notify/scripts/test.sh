@@ -1,5 +1,5 @@
 #!/bin/sh
-# The plugin's type check and tests in a throwaway node:24-alpine, beside a
+# The plugin's type check and tests in a throwaway container of the image's Node, beside a
 # real ntfy server (access control on: deny-all, a user of the tests and
 # its token; attachments on, for the images) and a Mailpit SMTP that asks
 # for a user and a password, each
@@ -14,6 +14,8 @@
 #   notify/scripts/test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 # The images: published at least two weeks before they were pinned.
 NTFY_IMAGE=binwiederhier/ntfy:v2.28.0
 MAILPIT_IMAGE=axllent/mailpit:v1.31.4
@@ -46,7 +48,7 @@ fi
 docker run --rm --network "$NAME" -e HOME=/tmp -e npm_config_update_notifier=false -e OWNER="$(id -u):$(id -g)" \
 	-e NOTIFY_TEST_NTFY="$NTFY" -e NOTIFY_TEST_NTFY_TOKEN="$NTFY_TOKEN" -e NOTIFY_TEST_SMTP="$SMTP" -e NOTIFY_TEST_MAILPIT="$MAILPIT" \
 	-e NOTIFY_TEST_SMTP_USER=mailer -e NOTIFY_TEST_SMTP_PASS=mailpit-test-pass \
-	-v "${SRC_MOUNT:-$DIR}":/app -w /app node:24-alpine \
+	-v "${SRC_MOUNT:-$DIR}":/app -w /app "$NODE" \
 	sh -c 'rc=0
 		{ npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run check \
 			&& adduser -D -u 19999 tester && su tester -s /bin/sh -c "NOTIFY_TEST_NTFY=$NOTIFY_TEST_NTFY NOTIFY_TEST_NTFY_TOKEN=$NOTIFY_TEST_NTFY_TOKEN NOTIFY_TEST_SMTP=$NOTIFY_TEST_SMTP NOTIFY_TEST_MAILPIT=$NOTIFY_TEST_MAILPIT NOTIFY_TEST_SMTP_USER=$NOTIFY_TEST_SMTP_USER NOTIFY_TEST_SMTP_PASS=$NOTIFY_TEST_SMTP_PASS npm test"; } || rc=$?

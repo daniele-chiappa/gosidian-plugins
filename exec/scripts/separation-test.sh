@@ -16,6 +16,8 @@
 #   IMAGE=gosidian-exec:0.1.0 exec/scripts/separation-test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
+# The Node of the plugin's image, so the tests run on what it ships.
+NODE=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { print $i; exit } }' "$DIR/Dockerfile")
 IMAGE=${IMAGE:-}
 NAME=exec-separation-$$
 TMP=$(mktemp -d)
@@ -32,7 +34,7 @@ if [ -z "$IMAGE" ]; then
 	IMAGE=gosidian-exec:test
 	docker build -q --build-context kit="$DIR/../agent-kit" -t "$IMAGE" "$DIR" >/dev/null
 fi
-[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app node:24-alpine npm ci --ignore-scripts --no-audit --no-fund >/dev/null
+[ -d "$DIR/node_modules" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR":/app -w /app "$NODE" npm ci --ignore-scripts --no-audit --no-fund >/dev/null
 docker network create "$NAME" >/dev/null
 docker volume create "$NAME-cache" >/dev/null
 chmod 755 "$TMP"
@@ -105,7 +107,7 @@ docker run --rm --name "$NAME-harness" --network "$NAME" --network-alias exec-ha
 	-u "$(id -u):$(id -g)" -e HOME=/tmp \
 	-v "$DIR":/app:ro -v "$DIR/../agent-kit":/agent-kit:ro -v "$DIR/node_modules":/h/node_modules:ro \
 	-v "$DIR/scripts/separation-harness.ts":/h/harness.ts:ro -w /h \
-	node:24-alpine node /h/harness.ts
+	"$NODE" node /h/harness.ts
 sleep 1
 left=$(docker exec "$NAME-plugin" sh -c 'ls -A /tmp/gosidian-exec | wc -l; ps -o user= | grep -c "^exec" || true' | tr '\n' ' ')
 case "$left" in
