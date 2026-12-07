@@ -35,16 +35,16 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 t
 # The rest resolves as PyPI stood on PYPI_BEFORE: the same build every time,
 # and no package younger than two weeks at release (rapidocr 3.10.0 broke
 # docling 2.130 two days after it came out).
-ARG PYPI_BEFORE=2026-10-12T07:00:00Z
+ARG PYPI_BEFORE=2026-11-14T08:00:00Z
 # Packages taken newer than PYPI_BEFORE, each as PyPI stood just after its
-# release: Pillow 13, certifi, soupsieve, setuptools and opentelemetry-api
-# for their advisories, and the docling packages that allow Pillow 13.
-ARG PYPI_NEWER="pillow=2026-10-16T22:20:00Z certifi=2026-10-23T11:45:00Z soupsieve=2026-11-04T16:40:00Z setuptools=2026-10-19T20:15:00Z opentelemetry-api=2026-10-29T17:40:00Z doclang=2026-10-15T14:55:00Z docling-core=2026-10-22T14:05:00Z docling-parse=2026-10-21T12:02:00Z docling-ibm-models=2026-10-21T11:36:00Z"
-COPY requirements.txt overrides.txt /app/
+# release: docling-core 2.107.1, the docling-rs plugin's, so that both
+# write their markdown with the same docling-core.
+ARG PYPI_NEWER="docling-core=2026-11-16T10:00:00Z"
+COPY requirements.txt /app/requirements.txt
 RUN pip install uv==0.12.19 \
  && uv pip install --system --exclude-newer "${PYPI_BEFORE}" \
       $(for p in ${PYPI_NEWER}; do printf -- '--exclude-newer-package %s ' "$p"; done) \
-      --override /app/overrides.txt -r /app/requirements.txt \
+      -r /app/requirements.txt \
  && pip uninstall -y uv
 
 # The models live in the image: the plugin needs no network at run time.

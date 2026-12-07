@@ -202,8 +202,8 @@ updates:
       - dependency-name: "playwright-core"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # notify: npm packages
-  - package-ecosystem: "npm"
+  # notify: Go modules
+  - package-ecosystem: "gomod"
     directory: "/notify"
     schedule:
       interval: "weekly"
@@ -217,10 +217,6 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    ignore:
-      # Node's types follow the image's Node, 24.
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
 
   # agent-kit: npm packages (TypeScript and Node's types, for its tests)
   - package-ecosystem: "npm"
@@ -292,9 +288,41 @@ updates:
       three:
         patterns: ["three", "@types/three"]
 
+  # zepp: Go modules
+  - package-ecosystem: "gomod"
+    directory: "/zepp"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "zepp"]
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
+  # zepp: the page's build tools (it bundles no library)
+  - package-ecosystem: "npm"
+    directory: "/zepp/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "zepp"]
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
   # The base images of the Dockerfiles
   - package-ecosystem: "docker"
-    directories: ["/storage", "/docling", "/pi", "/claude", "/exec", "/database", "/images", "/ocr", "/preview", "/notify", "/docling-rs", "/office"]
+    directories: ["/storage", "/docling", "/pi", "/claude", "/exec", "/database", "/images", "/ocr", "/preview", "/notify", "/docling-rs", "/office", "/zepp"]
     schedule:
       interval: "weekly"
       day: "monday"

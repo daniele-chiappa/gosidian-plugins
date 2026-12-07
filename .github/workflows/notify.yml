@@ -1,5 +1,5 @@
 name: notify
-# A PR, or a push that touches notify/, tests the plugin, its channels
+# A PR, or a push that touches notify/, tests the plugin (Go), its channels
 # against a real ntfy server and a Mailpit SMTP (Telegram and gosidian are
 # fakes of the tests). A tag notify/vX.Y.Z builds its image (amd64), checks
 # it as it runs in production (separation-test, on a network with no way
@@ -27,69 +27,18 @@ jobs:
   test:
     name: Test the notify plugin
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: notify
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: The Node of the image
-        id: node
-        working-directory: .
-        run: echo "version=$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i ~ /^node:/) { split($i, v, /[:-]/); print v[2]; exit } }' notify/Dockerfile)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ steps.node.outputs.version }}
-
-      - name: Start ntfy and Mailpit
-        # The images scripts/test.sh pins, on the runner's ports: ntfy with
-        # access control (deny-all, a user of the tests and its token) and
-        # attachments, Mailpit asking for a user and a password. They start
-        # while npm ci runs.
-        run: |
-          set -eu
-          NTFY_IMAGE=$(sed -n 's/^NTFY_IMAGE=//p' scripts/test.sh)
-          MAILPIT_IMAGE=$(sed -n 's/^MAILPIT_IMAGE=//p' scripts/test.sh)
-          docker run -d --name ntfy -p 127.0.0.1:8090:80 \
-            -e NTFY_BASE_URL=http://127.0.0.1:8090 -e NTFY_LISTEN_HTTP=:80 -e NTFY_AUTH_FILE=/tmp/auth.db -e NTFY_AUTH_DEFAULT_ACCESS=deny-all \
-            -e NTFY_ATTACHMENT_CACHE_DIR=/tmp/attachments \
-            "$NTFY_IMAGE" serve
-          docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 \
-            -e MP_SMTP_AUTH="mailer:mailpit-test-pass" -e MP_SMTP_AUTH_ALLOW_INSECURE=true "$MAILPIT_IMAGE"
-
-      - name: npm ci
-        run: npm ci --ignore-scripts --no-audit --no-fund
-
-      - name: Types
-        run: npm run check
-
-      - name: ntfy's user and token
-        run: |
-          set -eu
-          for _ in $(seq 1 60); do
-            if docker exec ntfy ntfy user list >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          docker exec -e NTFY_PASSWORD=ntfy-test-pass ntfy ntfy user add notify-tests
-          docker exec ntfy ntfy access notify-tests 'notify-*' rw
-          TOKEN=$(docker exec ntfy ntfy token add notify-tests 2>&1 | grep -o 'tk_[a-z0-9]*' | head -1)
-          echo "::add-mask::$TOKEN"
-          echo "NOTIFY_TEST_NTFY_TOKEN=$TOKEN" >> "$GITHUB_ENV"
-
-      - name: Tests
-        # The preset, the nodes, quiet hours, grouping, caps, Telegram
-        # (a fake Bot API), the questions and the reply page, the images by
-        # reference, the secrets; ntfy and email against the servers above.
-        env:
-          NOTIFY_TEST_NTFY: http://127.0.0.1:8090
-          NOTIFY_TEST_SMTP: 127.0.0.1:1025
-          NOTIFY_TEST_MAILPIT: http://127.0.0.1:8025
-          NOTIFY_TEST_SMTP_USER: mailer
-          NOTIFY_TEST_SMTP_PASS: mailpit-test-pass
-        run: npm test
+      - name: Vet and test
+        # go vet, gofmt and go test -race in the Go of the Dockerfile, beside
+        # the ntfy and the Mailpit that scripts/test.sh starts on a network
+        # of their own: the preset, the nodes, quiet hours, grouping, caps,
+        # Telegram (a fake Bot API), the questions and the reply page, the
+        # images by reference, the secrets; ntfy and email against the real
+        # servers.
+        run: sh notify/scripts/test.sh
 
   image:
     name: Build & push image
@@ -118,14 +67,21 @@ jobs:
           echo "base=${REGISTRY}/${IMAGE}" >> "$GITHUB_OUTPUT"
 
       - name: Build
+        # The version comes from the tag's name: through the environment,
+        # never pasted into the script.
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BASE: ${{ steps.meta.outputs.base }}
         run: |
           set -eu
-          docker build --build-arg VERSION="${{ steps.meta.outputs.version }}" --build-arg REVISION="${GITHUB_SHA}" \
-            -t "${{ steps.meta.outputs.base }}:${{ steps.meta.outputs.version }}" notify/
-          docker tag "${{ steps.meta.outputs.base }}:${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.base }}:latest"
+          docker build --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" -t "$BASE:$VERSION" notify/
+          docker tag "$BASE:$VERSION" "$BASE:latest"
+          docker run --rm --entrypoint test "$BASE:$VERSION" -s /licenses/go-modules/INDEX
 
       - name: Try it as in production
-        run: IMAGE="${{ steps.meta.outputs.base }}:${{ steps.meta.outputs.version }}" notify/scripts/separation-test.sh
+        env:
+          IMAGE: ${{ steps.meta.outputs.base }}:${{ steps.meta.outputs.version }}
+        run: sh notify/scripts/separation-test.sh
 
       - name: Login to GHCR
         # The docker CLI, not a third-party action.

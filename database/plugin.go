@@ -1191,6 +1191,25 @@ func sortedStrings(s []string) []string {
 	return s
 }
 
+// requestBound is the largest request body /mcp reads, from the limits:
+// the biggest of an upsert of max_items chunks (a text of max_text
+// characters, 6 bytes each at worst once escaped in JSON, its meta and a
+// vector of the widest model, 24 bytes a number at most), a rerank of
+// max_rerank texts and a search of max_queries, and 1 MiB for the rest.
+// mcp-go reads 4 MiB by default, less than one upsert of chunks copied
+// with their vectors from another archive; the bound is never below it.
+func (p *Plugin) requestBound() int64 {
+	l, dims := p.cfg.Limits, 0
+	for _, m := range p.cfg.Models {
+		dims = max(dims, m.Dims)
+	}
+	text := 6 * int64(l.MaxText)
+	upsert := int64(l.MaxItems) * (text + int64(l.MaxMeta) + 24*int64(dims) + 4<<10)
+	rerank := int64(l.MaxRerank) * (text + 1<<10)
+	queries := int64(l.MaxQueries) * text
+	return max(max(upsert, rerank, queries)+1<<20, 4<<20)
+}
+
 // Handler serves the plugin: MCP at /mcp (with the token when set) and
 // /health.
 func (p *Plugin) Handler() http.Handler {
@@ -1203,7 +1222,7 @@ func (p *Plugin) Handler() http.Handler {
 	}
 	ms.AddTool(mcp.NewTool(graphTool, mcp.WithDescription("A graph of the archive, for gosidian's graph views"),
 		mcp.WithString("graph", mcp.Required()), mcp.WithObject("with")), p.handleGraph)
-	mcpH := server.NewStreamableHTTPServer(ms)
+	mcpH := server.NewStreamableHTTPServer(ms, server.WithMaxRequestBodyBytes(p.requestBound()))
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p.env.Token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+p.env.Token)) != 1 {

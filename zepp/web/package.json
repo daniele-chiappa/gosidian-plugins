@@ -1,0 +1,18 @@
+{
+  "name": "gosidian-zepp-page",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The page of gosidian-zepp: a watch's recent days, sleep, trends and workouts, in a window of gosidian",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "build": "tsc -p . && vite build && node scripts/compress.mjs dist",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

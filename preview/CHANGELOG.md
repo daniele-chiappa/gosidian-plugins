@@ -4,6 +4,17 @@ The changes of the `preview` plugin, newest first. A tag
 `preview/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-preview:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.1.8] — 2026-12-07
+
+The MCP SDK's and Playwright's patch releases; nothing changes for
+gosidian. The manifest is the same but for the version.
+
+### Changed
+- **@modelcontextprotocol/sdk** 1.32.1 → 1.32.2.
+- **playwright-core** 1.64.0 → 1.64.1: a Playwright server of 1.64.x
+  still serves it (`mcr.microsoft.com/playwright:v1.64.1-noble`, or
+  `npx playwright@1.64.1 run-server`).
+
 ## [0.1.7] — 2026-12-03
 
 The image built again from its base, with the packages of its Alpine

@@ -1,0 +1,24 @@
+ZeppBridge
+Copyright 2026 ZeppBridge contributors
+
+This product includes workout-detail delta decoding derived from
+zepp-fit-extractor (https://github.com/H3llK33p3r/zepp-fit-extractor),
+Copyright the zepp-fit-extractor authors, licensed under the Apache
+License, Version 2.0. Field comments for `/v1/sport/run/detail.json`
+were also used as a reference. A copy of the Apache License is
+available at https://www.apache.org/licenses/LICENSE-2.0
+
+This product bundles the MiSans typeface (Xiaomi Inc.), which is free for
+commercial use and embedding and asks to be credited in the software; the
+credit appears in the application's settings screen. A copy of its licence
+ships at src/assets/fonts/LICENSE-misans.txt.
+
+This product bundles the Inter typeface (Rasmus Andersson), licensed under
+the SIL Open Font License 1.1. A copy of its licence ships at
+src/assets/fonts/LICENSE-inter.txt.
+
+This product includes human body muscle outlines adapted from
+react-native-body-highlighter (https://github.com/HichamELBSI/react-native-body-highlighter),
+Copyright (c) 2022 ELABBASSI Hicham, licensed under the MIT License.
+A copy of its licence ships at
+src/lib/anatomy/LICENSE-react-native-body-highlighter.txt.

@@ -31,10 +31,10 @@ RUN apt-get update \
 ARG PYPI_BEFORE=2026-10-12T07:00:00Z
 # Packages taken newer than PYPI_BEFORE, each as PyPI stood just after its
 # release: Pillow 13, certifi and opentelemetry-api for their advisories,
-# and the docling-core that allows Pillow 13. Python's own copy of pip for
-# new virtual environments goes: the plugin makes none, and its pip is an
-# old one.
-ARG PYPI_NEWER="pillow=2026-10-16T22:20:00Z certifi=2026-10-23T11:45:00Z opentelemetry-api=2026-10-29T17:40:00Z doclang=2026-10-15T14:55:00Z docling-core=2026-10-22T14:05:00Z"
+# pip, and docling-core 2.107.1 with the doclang 0.9 it needs. Python's own
+# copy of pip for new virtual environments goes: the plugin makes none, and
+# its pip is an old one.
+ARG PYPI_NEWER="pillow=2026-10-16T22:20:00Z certifi=2026-10-23T11:45:00Z opentelemetry-api=2026-10-29T17:40:00Z pip=2026-11-02T20:40:00Z doclang=2026-10-30T13:25:00Z docling-core=2026-11-16T10:00:00Z"
 COPY requirements.txt /app/requirements.txt
 RUN pip install uv==0.12.19 \
  && uv pip install --system --exclude-newer "${PYPI_BEFORE}" \

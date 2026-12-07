@@ -4,6 +4,21 @@ The changes of the `chat` plugin, newest first. A tag `chat/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-chat:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.5.7] — 2026-12-07
+
+mcp-go 1.6.0 and the modules of the week; nothing changes for gosidian.
+The manifest is the same but for the version.
+
+### Security
+- **mcp-go** 1.3.0 → 1.6.0 (GO-2026-6911): its default HTTP clients
+  followed a cross-origin redirect with their headers and tokens. The
+  plugin uses mcp-go's server alone, no client; the fix comes all the
+  same.
+
+### Changed
+- **A request to `/mcp` over 4 MiB is refused 413**, mcp-go's bound since
+  1.5: the plugin's tools take a bot's settings and names. It was read whole before.
+
 ## [0.5.6] — 2026-12-03
 
 The image built again from its bases, with the packages of its Alpine

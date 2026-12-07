@@ -128,7 +128,7 @@ cell, on its line), `title` (of a presentation, its first slide's),
 ```yaml
 services:
   gosidian-docling:
-    image: ghcr.io/daniele-chiappa/gosidian-docling:0.5.8
+    image: ghcr.io/daniele-chiappa/gosidian-docling:0.5.9
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_TOKEN:?}
@@ -167,11 +167,11 @@ image of 0.3.0 is about 600 MB larger, for LibreOffice.
 ## Building
 
 ```bash
-docker build --build-arg VERSION=0.5.8 -t gosidian-docling:0.5.8 docling/
+docker build --build-arg VERSION=0.5.9 -t gosidian-docling:0.5.9 docling/
 ```
 
-The image is built for amd64 only (about 5 GB: torch on the CPU, the
-models and LibreOffice).
+The image is built for amd64 only (about 3.5 GB unpacked, 1.6 GB to
+download: torch on the CPU, the models and LibreOffice).
 
 ## Tests
 

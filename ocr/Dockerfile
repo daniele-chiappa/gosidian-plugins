@@ -16,10 +16,11 @@ RUN apt-get update \
 # time, and no package younger than two weeks at release.
 ARG PYPI_BEFORE=2026-10-12T07:00:00Z
 # Packages taken newer than PYPI_BEFORE, each as PyPI stood just after its
-# release: Pillow 13, certifi and opentelemetry-api for their advisories.
-# Python's own copy of pip for new virtual environments goes: the plugin
-# makes none, and its pip is an old one.
-ARG PYPI_NEWER="pillow=2026-10-16T22:20:00Z certifi=2026-10-23T11:45:00Z opentelemetry-api=2026-10-29T17:40:00Z"
+# release: Pillow 13, certifi and opentelemetry-api for their advisories,
+# pip, and pypdfium2 5.15.2 with its newer PDFium. Python's own copy of pip
+# for new virtual environments goes: the plugin makes none, and its pip is
+# an old one.
+ARG PYPI_NEWER="pillow=2026-10-16T22:20:00Z certifi=2026-10-23T11:45:00Z opentelemetry-api=2026-10-29T17:40:00Z pip=2026-11-02T20:40:00Z pypdfium2=2026-11-09T15:40:00Z"
 COPY requirements.txt /app/requirements.txt
 RUN pip install uv==0.12.19 \
  && uv pip install --system --exclude-newer "${PYPI_BEFORE}" \

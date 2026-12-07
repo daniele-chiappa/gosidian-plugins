@@ -1,38 +1,35 @@
 # Third-party notices: gosidian-notify
 
-The plugin's own code (`src/`, the Dockerfile) is MIT-licensed (the
-`LICENSE` at the root of this repository). Its image holds the works of
-others, unmodified, under their own licenses.
+gosidian-notify is MIT-licensed (the `LICENSE` at the root of this
+repository). Its image holds one binary, compiled from this folder with
+the Go modules it links, and an Alpine Linux base.
 
-## Node packages
+## In the binary
 
-The [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-(MIT), ajv (MIT), yaml (ISC), zod (MIT),
-[nodemailer](https://nodemailer.com) (MIT-0), and the packages they need:
-96 in all, as `package-lock.json` pins them.
-- MIT: 84;
-- ISC: 8;
-- BSD-3-Clause: 2;
-- BSD-2-Clause: 1;
-- MIT-0: 1 (nodemailer).
+- **Go**, its standard library (HTTP, TLS, SMTP's MIME and encodings):
+  BSD-3-Clause.
+- **[mcp-go](https://github.com/mark3labs/mcp-go)**: MIT; and the few
+  modules it brings (`google/uuid`: BSD-3-Clause; `spf13/cast`: MIT;
+  `yosida95/uritemplate`: BSD-3-Clause; the JSON Schema libraries
+  `google/jsonschema-go`: MIT, `santhosh-tekuri/jsonschema`: Apache-2.0).
+- **[go.yaml.in/yaml/v3](https://github.com/yaml/go-yaml)**, the preset's
+  YAML: MIT and Apache-2.0 (its `LICENSE` and `NOTICE` say which parts).
+- **[golang.org/x/text](https://pkg.go.dev/golang.org/x/text)**, Unicode
+  normalization: BSD-3-Clause (and its `PATENTS` grant).
 
-Each package's license, as it ships it, is in its folder under
-`/app/node_modules`. The Telegram Bot API and ntfy are called over plain
-HTTP(S) with Node's own `fetch`: no SDK of theirs is in the image.
+The image carries the license file of each module, as the build found it,
+under `/licenses/go-modules/<module path>/`, and
+`/licenses/go-modules/INDEX` lists them with their versions.
+`scripts/licenses.sh` makes them at each build, and stops the build if a
+module has no license file. The Telegram Bot API, ntfy and SMTP are spoken
+by the plugin's own code: no SDK of theirs is in the image.
 
-## The base image
+## The base
 
-[`node:24-alpine`](https://hub.docker.com/_/node): Node.js (MIT, with the
-licenses of what it bundles in `/usr/local/include/node` and its `LICENSE`),
-and npm (Artistic-2.0), on Alpine Linux. The plugin adds one Alpine
-package, unmodified:
-
-| Package | What for | License |
-|---|---|---|
-| tini | PID 1 | MIT |
-
-`apk list -I` in the image names each package with its license; their
-sources are Alpine's ([aports](https://gitlab.alpinelinux.org/alpine/aports)).
+The Alpine base: musl (MIT), busybox (GPL-2.0-only), apk-tools
+(GPL-2.0-only), OpenSSL (Apache-2.0), the CA certificates (MPL-2.0 and
+MIT), zlib (Zlib), at the versions `/licenses/PROGRAMS` names; their
+sources are in Alpine's [aports](https://gitlab.alpinelinux.org/alpine/aports).
 
 ## What it sends
 

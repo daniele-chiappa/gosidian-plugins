@@ -14,17 +14,18 @@ to docling's markdown is added here the same way: a presentation slide by
 slide with its speaker notes, the text inside a picture of a page right
 under it, the headings past markdown's sixth level.
 
-Why a second one: the image is about 1.2 GB against docling's 5 GB, with no
-torch and no LibreOffice, and a document takes a fraction of the time. On
-our benchmark of 30 pages and 14 office documents (manuals and procedures:
-text PDFs, scans, Word, Excel and slides) the whole run took 60 s against
-303 s, at most 1.3 GB of memory (1.7 GB with OCR), and read:
+Why a second one: the image is about 1.2 GB unpacked against docling's 3.5
+GB (0.8 GB and 1.6 GB to download), with no torch and no LibreOffice, and
+a document takes a fraction of the time. On our benchmark of 30 pages and
+14 office documents (manuals and procedures: text PDFs, scans, Word, Excel
+and slides) the whole run took 57 s against 325 s, at most 1.3 GB of
+memory (1.9 GB with OCR), and read:
 
-| | docling-rs 0.1.3 (docling.rs 2.89.1) | docling 0.5.6 (docling 2.138) |
+| | docling-rs 0.1.4 (docling.rs 2.89.1) | docling 0.5.9 (docling 2.150) |
 |---|---|---|
 | text PDFs: text / tables | 0.96 / 0.83 | 0.97 / 0.88 |
-| scans, with OCR: text | 0.94 | 0.89 |
-| Word read as a file: text / headings / tables | 0.98 / 0.81 / 0.98 | 0.99 / 0.81 / 1.00 |
+| scans, with OCR: text | 0.94 | 0.91 |
+| Word read as a file: text / headings / tables | 0.98 / 0.81 / 0.98 | 0.99 / 0.81 / 0.99 |
 | old `.doc` read as a file: headings / pictures found | 0.90 / 1.00 | 0.74 / 0.83 |
 | slides: speaker notes | 1.00 | 1.00 |
 | Excel: cells | 0.94 | 0.94 |
@@ -88,7 +89,7 @@ gosidian.
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.3
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.4
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true

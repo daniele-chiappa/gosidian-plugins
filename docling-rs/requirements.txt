@@ -1,15 +1,15 @@
 # docling's document model: the plugin loads the JSON docling-rs writes and
 # takes its markdown from it. No docling, no torch: the reader is the
 # docling-rs binary (Dockerfile).
-docling-core==2.104.0
+docling-core==2.107.1
 # A presentation's footer, date and number placeholders, for slides.
 python-pptx==1.0.2
-# Pillow 13 for its advisories, and certifi without the emSign root of the
-# compromised intermediate CAs (newer than PYPI_BEFORE: PYPI_NEWER in the
-# Dockerfile); pip, which the image has from Python, past its advisory.
+# Pillow 13 for its advisories, certifi without the emSign root of the
+# compromised intermediate CAs, and pip, which the image has from Python,
+# past its advisory (newer than PYPI_BEFORE: PYPI_NEWER in the Dockerfile).
 pillow==13.0.0
 certifi==2026.10.23
-pip==26.2.1
+pip==26.3
 mcp==2.3.0
 # opentelemetry-api, which mcp brings, past GHSA-mf5v-w3w3-f6cg (quadratic
 # time parsing a traceparent, medium): mcp's server reads one from the

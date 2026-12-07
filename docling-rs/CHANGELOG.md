@@ -5,6 +5,24 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.1.4] — 2026-12-07
+
+docling-core 2.107.1 and pip 26.3; the markdown changes only in a few
+spaces. The manifest is the same but for the version.
+
+### Changed
+- **docling-core** 2.104.0 → 2.107.1, with doclang 0.9.0, the same as in
+  the docling plugin: the plugin reads the JSON of docling.rs with it and
+  writes the markdown from it. It joins the runs of a paragraph as the
+  document has them: a punctuation mark with the bold word before it
+  (`**word** ,` → `**word**,`), a superscript with its word (`m/s2`), and,
+  where the document has no space, a bold letter with the word before it;
+  a bold text or a link no longer ends with a space inside its markers.
+  On our benchmark 2 documents of 41 change, two docx, in these spaces
+  alone; the pages and all the pictures come out the same, byte for byte.
+- **pip** 26.2.1 → 26.3, which the image has from Python; the plugin
+  installs nothing once built.
+
 ## [0.1.3] — 2026-12-01
 
 ### Changed

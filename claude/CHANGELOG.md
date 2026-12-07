@@ -6,6 +6,14 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.4.7] — 2026-12-07
+
+The MCP SDK's patch release; nothing changes for gosidian. The
+manifest is the same but for the version.
+
+### Changed
+- **@modelcontextprotocol/sdk** 1.32.1 → 1.32.2.
+
 ## [0.4.6] — 2026-12-03
 
 The image built again from its base, with the packages of its Alpine

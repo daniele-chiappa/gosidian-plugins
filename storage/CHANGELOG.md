@@ -4,6 +4,25 @@ The changes of the `storage` plugin, newest first. A tag
 `storage/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-storage:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.9] — 2026-12-07
+
+mcp-go 1.6.0 and the modules of the week; nothing changes for gosidian.
+The manifest is the same but for the version.
+
+### Security
+- **mcp-go** 1.3.0 → 1.6.0 (GO-2026-6911): its default HTTP clients
+  followed a cross-origin redirect with their headers and tokens. The
+  plugin uses mcp-go's server alone, no client; the fix comes all the
+  same.
+
+### Changed
+- **A request to `/mcp` over 4 MiB is refused 413**, mcp-go's bound since
+  1.5: the plugin's tools take a source and paths; the files come by their address. It was read whole before.
+- **rclone** 1.75.1 → 1.76.0, **gofakes3** 0.0.10 → 0.0.12,
+  **google.golang.org/api** 0.300.0 → 0.316.0, **yaml** 3.0.5 → 3.0.6
+  and **golang.org/x/crypto** 0.58.0 → 0.59.0, without the deprecated
+  `openpgp` package osv-scanner reported (GO-2026-5932).
+
 ## [0.2.8] — 2026-12-03
 
 The image built again from its bases, with the packages of its Alpine

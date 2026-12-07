@@ -4,6 +4,29 @@ The changes of the `database` plugin, newest first. A tag
 `database/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-database:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.6.7] — 2026-12-07
+
+mcp-go 1.6.0, with a bound on a request that follows the limits, and the
+modules of the week; nothing changes for gosidian. The manifest is the
+same but for the version.
+
+### Security
+- **mcp-go** 1.3.0 → 1.6.0 (GO-2026-6911): its default HTTP clients
+  followed a cross-origin redirect with their headers and tokens. The
+  plugin uses mcp-go's server alone, no client; the fix comes all the
+  same.
+
+### Changed
+- **A request to `/mcp` has a bound that follows the limits**: the
+  largest upsert (`max_items` chunks of `max_text` characters, their
+  meta and a vector of the widest model), rerank (`max_rerank` texts) or
+  search (`max_queries`) they allow, and 1 MiB more: about 116 MiB with
+  the defaults and a model of 1024 dimensions. A larger one is refused
+  413; it was read whole before. mcp-go's own bound since 1.5, 4 MiB,
+  would have refused an upsert of chunks copied with their vectors.
+- **pgx** 5.11.0 → 5.13.0, **go-sqlite3** 1.14.52 → 1.14.53 and **yaml**
+  3.0.5 → 3.0.6.
+
 ## [0.6.6] — 2026-12-03
 
 The image built again from its bases, with the packages of its Alpine

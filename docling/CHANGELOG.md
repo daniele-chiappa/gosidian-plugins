@@ -4,6 +4,73 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.5.9] — 2026-12-07
+
+docling 2.150.1: text read from a PDF comes out cleaner, the pages of
+manuals in Arabic, Chinese, Korean and Greek closer to their reference,
+and Word lists, cross-references and superscripts closer to the document.
+The manifest is the same but for the version.
+
+### Changed
+- **docling** 2.138.0 → 2.150.1, with docling-core 2.107.1, docling-parse
+  7.26.0, pypdfium2 5.15.2 and doclang 0.9.0; the models are the same.
+  PyPI is read as it stood on 2026-11-14 at 08:00 UTC, after docling
+  2.150.1, and docling-core as it stood on 2026-11-16, for 2.107.1, the
+  docling-core of the docling-rs plugin. On gosidian's conversion bench (30
+  pages against their reference transcriptions, and the 11 whole documents
+  they come from):
+  - 9 pages come out the same, byte for byte, 3 change only in spaces or
+    quotes, 17 come closer to their reference and one goes further: on
+    average text 0.668 → 0.686, words 0.734 → 0.745, tables 0.554 →
+    0.574; headings, reading order and the pictures found stay where they
+    were;
+  - text read from a PDF: a punctuation mark is joined to the word before
+    it (`word .` → `word.`), a code with hyphens is one word again
+    (`AB - 01` → `AB-01`), typographic quotes and apostrophes come out
+    straight (`’` → `'`), and a footnote at the foot of a page is kept
+    (text 0.96 → 1.00 on that page);
+  - the two pages of an Arabic manual read from its PDF lose most of the
+    stray letters between their words: text 0.53 → 0.59 and 0.67 → 0.78,
+    tables 0.08 → 0.38 on the first; on the second one picture of ten is
+    no longer in its place;
+  - a table of contents read from a PDF keeps each entry, its dot leader
+    and its page in one cell, where they were split over two columns: on
+    the pages of a Chinese and a Greek manual text 0.83 → 1.00 and 0.84 →
+    0.87. The one page that does worse is another table of contents,
+    whose entries lose the space before their dot leaders: text 0.97 →
+    0.94;
+  - the words a line of a Korean manual repeated at its end are gone
+    (text 0.86 → 0.93); a list bulleted with a Symbol or Wingdings
+    character no longer shows its bullet twice (`- - item`); a slide read
+    from its PDF loses a repeated run of its text (text 0.36 → 0.42);
+  - Word documents read natively: a list the document bullets through an
+    override of its numbering is a bulleted list (it was numbered 1, 2,
+    3), a cross-reference keeps its text, and runs are joined as the
+    document has them: a superscript or a subscript with its word (`m3/s`,
+    not `m 3 /s`), a punctuation mark with the bold word before it, and,
+    where the document has no space, a bold letter with the word before
+    it. The title in a page header no longer ends the markdown. On the
+    whole documents text and words stay where they were; on the two docx
+    measured whole, one table more is found in one;
+  - a presentation's slides and speaker notes and a spreadsheet's cells
+    are the same, and so is every picture, pixel for pixel;
+  - the bench takes 325 s instead of 335 s: the pages 78 s instead of 88
+    s, the whole documents 248 s, as before.
+- **setuptools** 84.1.0 → 84.2.1, **pip** 26.2.1 → 26.3, which the image
+  has from Python; the plugin installs nothing once built.
+
+### Removed
+- `overrides.txt`, and the plugin's own conversion of a picture of 32-bit
+  integers to 16 bits before it becomes a PNG: docling allows Pillow 13
+  since 2.142 and converts such a picture itself in every reader that
+  decodes a document's pictures. The test of a slide with such a picture
+  passes as before.
+
+### Known limits
+- The check marks a Wingdings font draws in a table's cells, lost before,
+  now come out as the font's code: `ü` in a `.doc`, the private-use
+  character U+F0FC in a `.docx`, not `✓`.
+
 ## [0.5.8] — 2026-11-30
 
 Fixes for the advisories of what the image holds; nothing changes for

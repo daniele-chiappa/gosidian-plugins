@@ -29,7 +29,7 @@ messages an hour.
 
 Nextcloud, free-text answers, attachments other than one image and a
 self-hosted chat are not here: the channels are one interface
-(`src/channels/channel.ts`), and they come later.
+(`Channel` in `channel.go`), and they come later.
 
 ## The pipeline
 
@@ -211,9 +211,9 @@ What each channel does with it:
   attachments is not sent one again for an hour. The posts stay one at a
   time.
 - **Email**: an attachment (`multipart/mixed`): the `text/plain` part as
-  without an image, then the image, its bytes given to nodemailer (no path,
-  no address). No HTML part. A server that refuses the size (552, or past
-  the `SIZE` it announces): the message without it, said.
+  without an image, then the image, its bytes in the message (no path, no
+  address). No HTML part. A server that refuses the size (552): the
+  message without it, said.
 
 **Quiet hours, the digest, grouping.** A question held in quiet hours keeps
 its image **on the volume** (`images/<sha256>`, mode 600), since gosidian's
@@ -358,9 +358,12 @@ The preset's SMTP server (`host`, `port`), STARTTLS required by default
 (`security: starttls`; `tls` on 465; `none` only for a relay on the LAN),
 the user and the password in files, `from`. One `text/plain` message per
 destination, UTF-8, with `Auto-Submitted: auto-generated`; `high` and
-`urgent` add `X-Priority: 1` and a label in the subject. nodemailer writes
-and sends it, with no access to files or addresses of a message. An image
-is an attachment beside the text ([An image](#an-image)).
+`urgent` add `X-Priority: 1` and a label in the subject. The plugin writes
+it with Go's standard library (MIME, quoted-printable or base64, RFC 2047
+for a subject or a name that is not ASCII) and sends it with its own SMTP
+client (STARTTLS or TLS from the start, AUTH PLAIN, LOGIN or CRAM-MD5),
+with no access to files or addresses of a message. An image is an
+attachment beside the text ([An image](#an-image)).
 
 ## Security
 
@@ -394,9 +397,9 @@ is an attachment beside the text ([An image](#an-image)).
   outside the LAN is as exposed as whoever installs makes it: **the token
   is the key**. It is 128 random bits, works once and expires with the
   question.
-- **The image** runs as the user node (1000), with no capability, on a
-  read-only root; it adds nothing to `node:24-alpine` but tini, and runs no
-  process but its server.
+- **The image** runs as the user notify (1000), with no capability, on a
+  read-only root: one static Go binary on `alpine:3.24`, the server the
+  only process (PID 1, which stops on SIGTERM).
 
 The separation test runs it so, on a network with no way out, beside a
 real ntfy (without attachments) and Mailpit and fakes of Telegram and
@@ -408,7 +411,7 @@ not an image refused, a GET that decides nothing, a press of someone not
 allowed that counts for nothing, the answer at `resume_url` once, no
 credential, resume key, token of the page or file ticket in any output, in
 the log or in the state (the tokens as hashes, the resume key only where
-the answer goes), the state mode 600, only tini and the server running, no
+the answer goes), the state mode 600, only the server running, no
 capability, the root read-only.
 
 ## The preset
@@ -453,7 +456,7 @@ show`, then `gosidian plugin accept`).
 ```yaml
 services:
   notify:
-    image: ghcr.io/daniele-chiappa/gosidian-notify:0.2.6
+    image: ghcr.io/daniele-chiappa/gosidian-notify:0.3.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${NOTIFY_TOKEN:?}
@@ -483,7 +486,7 @@ token_secret = "notify-token"
 files_url = "http://gosidian:8080"   # the images' tickets: gosidian_api's origin; default [pipelines] files_url
 ```
 
-The secret files must be readable by the user node (1000): `chmod 444`, or
+The secret files must be readable by the user notify (1000): `chmod 444`, or
 owned by 1000 with mode 400. The volume is the user's: a named volume takes
 it from the image; a folder of the host needs `chown 1000:1000`. The
 plugin must reach `gosidian_api` (on the network of a compose file,
@@ -508,19 +511,25 @@ for `send` and `ask`).
 
 ## Building and testing
 
+The plugin is Go (1.27): one binary, `github.com/mark3labs/mcp-go` for MCP,
+`go.yaml.in/yaml/v3` for the preset and `golang.org/x/text` for Unicode
+normalization; mail, HTTP and TLS are the standard library's.
+
 ```bash
-docker build --build-arg VERSION=0.2.6 -t gosidian-notify:0.2.6 notify/
-notify/scripts/test.sh              # types and tests in the image's Node, beside a real ntfy and a Mailpit
+docker build --build-arg VERSION=0.3.0 -t gosidian-notify:0.3.0 notify/
+notify/scripts/test.sh              # go vet, gofmt and go test -race in the image's Go, beside a real ntfy and a Mailpit
 notify/scripts/separation-test.sh   # the image as in production, on a network with no way out
 ```
 
-The tests fake the Telegram Bot API (with its long polling and its
-uploads) and gosidian (its resume address and its file tickets), and run
-the channels against an ntfy server (`binwiederhier/ntfy:v2.28.0`, deny-all
-and a token, attachments on) and a Mailpit (`axllent/mailpit:v1.31.4`, a
-user and a password) in containers, or a small SMTP server of their own
-(`NOTIFY_TEST_NO_SERVICES=1` skips the containers and their tests). The
-image (about 280 MB) is built for amd64.
+The tests (`*_test.go`, their fakes in `internal/fake`) fake the Telegram
+Bot API (with its long polling and its uploads) and gosidian (its resume
+address and its file tickets), and run the channels against an ntfy server
+(`binwiederhier/ntfy:v2.28.0`, deny-all and a token, attachments on) and a
+Mailpit (`axllent/mailpit:v1.31.4`, a user and a password) in containers,
+or a small SMTP server of their own (`NOTIFY_TEST_NO_SERVICES=1` skips the
+containers and their tests). The separation test's harness is Go too
+(`scripts/separation`, run with `go run`). The image (about 40 MB) is built
+for amd64.
 
 ## Licenses
 

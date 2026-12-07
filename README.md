@@ -21,6 +21,7 @@ is called, the files it gives back) is gosidian's
 | [pi](pi/) | `<agent>.run`: a pi agent (pi.dev) on a task and its files, in several turns with tools, answering with text or JSON; one container per agent and preset (a local GPU, OpenRouter…) | `ghcr.io/daniele-chiappa/gosidian-pi` (amd64) |
 | [preview](preview/) | `<plugin>.publish`: the static build of a branch (a zip, as exec makes it) served at an address no one guesses, until it expires, each page in an opaque origin of its own (a CSP sandbox), the zip checked (no links, no paths out, no bombs, only the preset's types); `check`: the preview in a browser of a Playwright server, steps a person takes, the console's errors, the failed requests and screenshots; `unpublish`, `list`, of the call's project | `ghcr.io/daniele-chiappa/gosidian-preview` (amd64) |
 | [storage](storage/) | no nodes: sources for the IN folders (gosidian 2.82), a WebDAV folder (Nextcloud), an S3 bucket, a Google Drive folder or a local one, read with rclone | `ghcr.io/daniele-chiappa/gosidian-storage` (amd64, arm64) |
+| [zepp](zepp/) | `zepp.sync`, `zepp.day`, `zepp.read`: the health and training data of a Zepp or Amazfit watch (sleep, readiness, resting heart rate, HRV, stress, steps, workouts, food) in a library of [ZeppBridge](https://github.com/lingcang728/ZeppBridge), synced from Zepp's cloud with the account's App Token; its reads as tools of the agents, a day's note for a diary, and an app for the notes `type: zepp` | `ghcr.io/daniele-chiappa/gosidian-zepp` (amd64) |
 
 ## Using a plugin
 

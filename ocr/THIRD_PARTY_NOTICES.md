@@ -16,12 +16,12 @@ neither in the image nor called.
 
 ## Python
 
-Python 3.12 (PSF-2.0), and 38 packages installed with pip:
+Python 3.12 (PSF-2.0), and 39 packages installed with pip:
 
 | Package | License |
 |---|---|
 | mineru-vl-utils (the model's client), python-multipart, opentelemetry-api, aiofiles | Apache-2.0 |
-| mcp, mcp-types, anyio, attrs, annotated-types, h11, httpx-retries, jsonschema, jsonschema-specifications, loguru, pydantic, pydantic-core, PyJWT, referencing, rpds-py, truststore, typing-inspection | MIT |
+| mcp, mcp-types, anyio, attrs, annotated-types, h11, httpx-retries, jsonschema, jsonschema-specifications, loguru, pip, pydantic, pydantic-core, PyJWT, referencing, rpds-py, truststore, typing-inspection | MIT |
 | pypdfium2 (with PDFium) | BSD-3-Clause and Apache-2.0 |
 | httpx, httpx2, httpcore, httpcore2, idna, click, pycparser, sse-starlette, starlette, uvicorn | BSD-3-Clause |
 | cryptography | Apache-2.0 or BSD-3-Clause |

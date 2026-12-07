@@ -1,29 +1,27 @@
 # gosidian-notify: a gosidian plugin that notifies the people and rooms of
 # its preset on Telegram, ntfy and email, and takes their answer to a
-# question back to the run. Node runs the TypeScript sources as they are
-# (type stripping): there is no build step. Nothing is added to the base
-# image but tini: Telegram and ntfy are plain HTTPS, email is nodemailer.
-FROM node:24.22.3-alpine
+# question back to the run. One Go binary, compiled on the build platform
+# for the target one (the CI builds amd64): Telegram and ntfy are plain
+# HTTPS, email the standard library's SMTP and MIME.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY *.go ./
+COPY scripts/licenses.sh ./scripts/
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION}" -o /out/gosidian-notify . \
+ && GOOS=$TARGETOS GOARCH=$TARGETARCH sh scripts/licenses.sh /out/licenses
+
+FROM alpine:3.24
 # The base's packages at their latest fixes: an image tag lags the Alpine
 # repository (on 2026-11-20 alpine:3.24 still had zlib 1.3.2-r1, the repository 1.4-r0).
 RUN apk upgrade --no-cache
-
-# tini as PID 1. The state (held messages, open questions, the topics the
-# bot made) lives in a volume, the user node's (1000); the plugin needs no
-# privilege.
-RUN apk add --no-cache tini \
- && mkdir -p /var/lib/gosidian-notify /etc/gosidian-notify \
- && chown node:node /var/lib/gosidian-notify && chmod 700 /var/lib/gosidian-notify
-
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
-COPY src/ ./src/
-COPY THIRD_PARTY_NOTICES.md /licenses/
-
 ARG VERSION=dev
 ARG REVISION=
-ENV PLUGIN_VERSION=${VERSION} NODE_ENV=production
 LABEL org.opencontainers.image.title="gosidian-notify" \
       org.opencontainers.image.description="A gosidian plugin that notifies the people and rooms of its preset on Telegram, ntfy and email, and takes their answer to a question back to the run" \
       org.opencontainers.image.source="https://github.com/daniele-chiappa/gosidian-plugins" \
@@ -31,13 +29,23 @@ LABEL org.opencontainers.image.title="gosidian-notify" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-
+# The plugin's user, notify (1000), as before; the state (held messages,
+# open questions, the topics the bot made) lives in a volume of the
+# user's. The plugin needs no privilege.
+RUN addgroup -g 1000 notify \
+ && adduser -D -H -u 1000 -G notify -s /sbin/nologin notify \
+ && mkdir -p /var/lib/gosidian-notify /etc/gosidian-notify /licenses \
+ && chown notify:notify /var/lib/gosidian-notify && chmod 700 /var/lib/gosidian-notify \
+ && apk list --installed 2>/dev/null | sort > /licenses/PROGRAMS
+COPY --from=build /out/gosidian-notify /usr/local/bin/gosidian-notify
+# The licenses of Go and of the modules in the binary, and what they are.
+COPY --from=build /out/licenses /licenses/go-modules
+COPY THIRD_PARTY_NOTICES.md /licenses/
 VOLUME /var/lib/gosidian-notify
-USER node
+USER 1000:1000
 # 8000: MCP for gosidian (/mcp, /health). 8080: the reply page, for the
 # people's browsers (/r/<token>, /health).
 EXPOSE 8000 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["node", "/app/src/server.ts", "healthcheck"]
-ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "/app/src/server.ts"]
+  CMD ["/usr/local/bin/gosidian-notify", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/gosidian-notify"]

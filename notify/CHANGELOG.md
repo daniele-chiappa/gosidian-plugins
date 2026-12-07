@@ -4,6 +4,36 @@ The changes of the `notify` plugin, newest first. A tag `notify/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-notify:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.3.0] — 2026-12-07
+
+The plugin is now Go: one static binary instead of TypeScript on Node,
+with the same behaviour. The manifest and the MCP tools are the same but
+for the version (their schemas, descriptions and error texts byte for
+byte), and so are the preset, its checks and their messages, the
+environment, the channels, the questions and their state on the volume
+(a 0.2.x volume is read as it is), the reply page, the ports and the
+healthcheck. Nothing changes for gosidian: no new accept is needed.
+
+### Changed
+- **Go 1.27** in place of Node 24: `github.com/mark3labs/mcp-go` v1.6.0
+  speaks MCP, `go.yaml.in/yaml/v3` reads the preset (a key twice in a map
+  is refused, as before), `golang.org/x/text` normalizes the text; the
+  JSON Schema checks are the plugin's own, with the words Ajv used.
+- **Email** with Go's standard library (MIME, quoted-printable and base64,
+  RFC 2047 words) and an SMTP client of the plugin's own, which keeps
+  nodemailer's ways: STARTTLS required by default, TLS from the start on
+  465, AUTH PLAIN, LOGIN or CRAM-MD5, the same headers and error texts.
+- **The image** is `alpine:3.24` with the binary, about 40 MB instead of
+  296 MB; the server is PID 1 (no tini), the user `notify` (1000, as
+  `node` was), its healthcheck `gosidian-notify healthcheck`. The licenses
+  of the Go modules are in `/licenses/go-modules`.
+- **The tests** are Go (`go test -race`: the 43 cases of before, and one
+  for a preset's duplicate keys), beside the same real ntfy and Mailpit;
+  the separation test's harness is Go too, run with `go run`: no Node
+  anywhere.
+- A YAML preset that does not parse says so in Go's words (the line, and
+  what is wrong) instead of the JavaScript package's.
+
 ## [0.2.6] — 2026-12-03
 
 The image built again from its base, with the packages of its Alpine

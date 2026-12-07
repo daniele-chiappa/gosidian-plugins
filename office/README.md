@@ -32,7 +32,7 @@ keeps the draft.
 ```yaml
 services:
   gosidian-office:
-    image: ghcr.io/daniele-chiappa/gosidian-office:0.1.2
+    image: ghcr.io/daniele-chiappa/gosidian-office:0.1.3
     restart: unless-stopped
     read_only: true
     mem_limit: 64m

@@ -4,6 +4,23 @@ The changes of the `office` plugin, newest first. A tag `office/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-office:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.1.3] — 2026-12-07
+
+mcp-go 1.6.0 and the modules of the week; nothing changes for gosidian.
+The manifest is the same but for the version.
+
+### Security
+- **mcp-go** 1.3.0 → 1.6.0 (GO-2026-6911): its default HTTP clients
+  followed a cross-origin redirect with their headers and tokens. The
+  plugin uses mcp-go's server alone, no client; the fix comes all the
+  same.
+
+### Changed
+- **A request to `/mcp` over 4 MiB is refused 413**, mcp-go's bound since
+  1.5: the plugin's one tool is its manifest. It was read whole before.
+- **vite** 8.3.5 → 8.3.8 and **vitest** 5.1.0 → 5.1.1, the page's build
+  and test tools.
+
 ## [0.1.2] — 2026-12-03
 
 The image built again from its bases, with the packages of its Alpine

@@ -4,6 +4,21 @@ The changes of the `ocr` plugin, newest first. A tag `ocr/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-ocr:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.2] — 2026-12-07
+
+pypdfium2 5.15.2 and pip 26.3; nothing changes for gosidian. The manifest
+is the same but for the version.
+
+### Changed
+- **pypdfium2** 5.14.0 → 5.15.2, with PDFium 8149 (was 8076), which draws
+  a PDF's pages for the model and reads their text layer; its updates
+  include fixes for a few CVEs. 5.15 also fixes how it closes PDFium's
+  objects while the garbage collector runs. On 39 PDFs, 92 pages, the
+  pages are drawn the same, pixel for pixel, and the same 11 are found
+  without text.
+- **pip** 26.2.1 → 26.3, which the image has from Python; the plugin
+  installs nothing once built.
+
 ## [0.2.1] — 2026-12-01
 
 Fixes for the advisories of what the image holds; nothing changes for

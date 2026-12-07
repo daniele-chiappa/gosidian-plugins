@@ -1,1 +1,7 @@
-node_modules
+# Only the Go sources, go.mod and go.sum, the licenses script and the notices
+# go in the image; the tests and their fakes stay out.
+*_test.go
+internal/
+scripts/separation/
+presets/
+/gosidian-notify

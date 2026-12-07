@@ -4,6 +4,14 @@ The changes of the `exec` plugin, newest first. A tag `exec/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-exec:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.1.8] — 2026-12-07
+
+The MCP SDK's patch release; nothing changes for gosidian. The
+manifest is the same but for the version.
+
+### Changed
+- **@modelcontextprotocol/sdk** 1.32.1 → 1.32.2.
+
 ## [0.1.7] — 2026-12-03
 
 The image built again from its base, with the packages of its Alpine

@@ -299,7 +299,7 @@ network is gosidian and the Playwright server's host; a change of the
 preset (or of `PREVIEW_PLAYWRIGHT_WS`) changes the manifest: `gosidian
 plugin show`, then `gosidian plugin accept`.
 
-**Playwright's versions.** The client, `playwright-core`, is **1.64.0**,
+**Playwright's versions.** The client, `playwright-core`, is **1.64.1**,
 and a Playwright server refuses a client of another minor version: the
 server must be **1.64.x** (`npx playwright@1.64.0 run-server`, or the image
 `mcr.microsoft.com/playwright:v1.64.0-noble`). A new version of the plugin
@@ -312,7 +312,7 @@ the plugin at `public_url`; the plugin reaches the server at
 ```yaml
 services:
   preview:
-    image: ghcr.io/daniele-chiappa/gosidian-preview:0.1.7
+    image: ghcr.io/daniele-chiappa/gosidian-preview:0.1.8
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${PREVIEW_TOKEN:?}
@@ -371,7 +371,7 @@ takes it from the image; a folder of the host needs `chown 1000:1000`.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.1.7 -t gosidian-preview:0.1.7 preview/
+docker build --build-arg VERSION=0.1.8 -t gosidian-preview:0.1.8 preview/
 preview/scripts/test.sh              # types and tests in the image's Node, beside a Playwright server 1.64.0
 preview/scripts/separation-test.sh   # the image as in production, two previews in Chromium, Firefox and WebKit
 ```
