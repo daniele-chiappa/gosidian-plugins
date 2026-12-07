@@ -6,7 +6,7 @@ docling==2.150.1
 # PYPI_NEWER in the Dockerfile.
 pillow==13.0.0
 docling-core==2.107.1
-docling-parse==7.26.0
+docling-parse==7.27.1
 docling-ibm-models==4.0.4
 # certifi without the emSign root of the compromised intermediate CAs; pip,
 # setuptools and wheel, which the image has from Python and torch, past
