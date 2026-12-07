@@ -5,7 +5,7 @@
 
 # docling.rs, by version and digest. Its speech and chunking models go: the
 # plugin converts documents.
-FROM ghcr.io/docling-project/docling-rs:2.89.1@sha256:4803bd0b342c755bd1f5d06627a790033a705ecc68af500f208c59832edd4667 AS engine
+FROM ghcr.io/docling-project/docling-rs:v2.100.1@sha256:76720a81bfbcef5a8d87213b479289dc4593567a7ae851eb7f64cbbfe5291cbb AS engine
 USER root
 RUN rm -rf /app/.models/asr /app/.models/chunk \
  && /usr/local/bin/docling-rs --version
