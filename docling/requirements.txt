@@ -1,5 +1,5 @@
 # torch and torchvision come from the CPU index first (Dockerfile).
-docling==2.150.1
+docling==2.152.0
 # Pillow 13 for its advisories (critical and high, in the decoders a
 # document's pictures go through), which docling allows since 2.142. The
 # docling-core it writes its markdown with is newer than PYPI_BEFORE:
