@@ -6,6 +6,59 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-13
+
+The first public release after 0.3.1, so 0.4.0, below, comes out with
+it: the account from gosidian's Settings, which needs gosidian v2.182.0
+or later. The manifest declares the settings, so its SHA changes from
+0.3.1's: accept it again (`gosidian plugin accept --pending`). Over 0.4.0
+the image is built again, with Debian's security fixes, and Go is named
+by its patch release; the code and the manifest are 0.4.0's but for the
+version.
+
+### Added
+- **The account's settings, from gosidian's Settings** (0.4.0): the App
+  Token, the user ID and the region, saved in the plugin's volume and used
+  by the next sync, with no new container. The details are under 0.4.0.
+
+### Security
+- **libdbus** 1.16.2-2 → 1.16.6-0+deb13u1 (CVE-2026-120749, high), which
+  ZeppBridge's programs link, and **glibc** 2.41-12+deb13u5 →
+  2.41-12+deb13u6 (CVE-2026-100290, high): the Dockerfile runs
+  `apt-get upgrade`, since `debian:trixie-slim` lags Debian's security
+  updates.
+- Debian has no fix yet for its **sqlite3** (CVE-2026-119373,
+  CVE-2026-119374 and CVE-2026-119379): a release will take it when it
+  comes.
+
+### Changed
+- **Go** stays 1.27.4 for the server: the Dockerfile names
+  `golang:1.27.4-alpine` instead of `golang:1.27-alpine`, which became
+  Go 1.27.5 on 2026-12-08; Dependabot moves it after its two weeks.
+
+## [0.4.0] — 2026-12-07
+
+Tagged but not published: it came out with 0.4.1, above.
+
+The account from gosidian's Settings: the App Token, the user ID and the
+region, saved in the plugin and used by the next sync, with no new
+container. The tab needs gosidian v2.182.0 or later. The manifest
+declares its settings, so its SHA changes: accept it again
+(`gosidian plugin accept --pending`).
+
+### Added
+- **The account's settings, from gosidian's Settings**: the manifest
+  declares `settings` (the App Token, a secret; the user ID; the region)
+  and three internal tools that read, save and check them, which only
+  gosidian calls; gosidian draws them as the plugin's tab, for the owner.
+  They are saved in the plugin's volume (`gosidian-zepp-account.json`,
+  600), as a list of accounts with one for now, and win over the
+  environment's; the next sync uses them, with no new container. A new
+  user or region drops `auth.json`, which the sync writes again. The
+  region is one of the hosts the manifest declares, so a save never
+  reaches a host gosidian was not told of. Check probes a day's summary at
+  the account's region and imports nothing. The token is never read back.
+
 ## [0.3.1] — 2026-12-07
 
 The plugin's first public release: the versions before it were not

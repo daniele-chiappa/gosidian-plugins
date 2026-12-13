@@ -229,7 +229,7 @@ gap in the line, never a zero.
 ```yaml
 services:
   zepp:
-    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.3.1
+    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.4.1
     restart: unless-stopped
     env_file: [zepp.env]          # ZEPPBRIDGE_APP_TOKEN, ZEPP_USER_ID
     environment:
@@ -261,6 +261,14 @@ tools (cookies or local storage). A Zepp account signed in with Google,
 Apple or another provider has no password for it. Keep the token in a file
 only the container's owner reads, never in the compose file: anyone who
 can reach the Docker daemon reads a container's environment.
+
+**The account in gosidian's Settings** (gosidian v2.182.0 or later): the
+owner finds a tab of the plugin's in **Settings**, with the App Token, the
+user ID and the region, and **Check**, which probes a day's summary at the
+account's region. What is saved goes to the volume
+(`gosidian-zepp-account.json`, 600) and wins over the variables below;
+the next sync uses it, with no new container. The token is never shown
+again, only whether one is saved.
 
 | Variable | Default | |
 |---|---|---|

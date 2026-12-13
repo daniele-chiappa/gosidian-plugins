@@ -89,10 +89,11 @@ func (l *Library) writeAuth(userID, host string) error {
 }
 
 // cliEnv is the environment of zeppbridge-cli: the library, the App Token
-// from the environment (never a file), the time zone.
+// in use (ZeppBridge reads it from its environment, never from a file of
+// its own), the time zone.
 func (l *Library) cliEnv() []string {
 	env := []string{"ZEPPBRIDGE_DATA_DIR=" + l.set.DataDir, "ZEPPBRIDGE_CREDENTIAL_STORE=env",
-		"ZEPPBRIDGE_APP_TOKEN=" + l.set.AppToken, "HOME=" + os.TempDir(), "PATH=/usr/local/bin:/usr/bin:/bin"}
+		"ZEPPBRIDGE_APP_TOKEN=" + l.current().AppToken, "HOME=" + os.TempDir(), "PATH=/usr/local/bin:/usr/bin:/bin"}
 	if l.set.TZ != "" {
 		env = append(env, "TZ="+l.set.TZ)
 	}
@@ -132,31 +133,32 @@ func (l *Library) run(ctx context.Context, args ...string) (map[string]any, int,
 // not hold: the region set, or the first of Zepp's regions that takes the
 // App Token.
 func (l *Library) ensureAuth(ctx context.Context) error {
+	a := l.current()
 	cur, ok := l.readAuth()
-	if ok && (l.set.UserID == "" || l.set.UserID == cur.UserID) && (l.set.RegionHost == "" || l.set.RegionHost == cur.RegionHost) {
+	if ok && (a.UserID == "" || a.UserID == cur.UserID) && (a.RegionHost == "" || a.RegionHost == cur.RegionHost) {
 		return nil
 	}
-	if l.set.UserID == "" {
-		return errors.New("the library has no account yet: set ZEPP_USER_ID (the userid watchface.zepp.com gives) with ZEPPBRIDGE_APP_TOKEN")
+	if a.UserID == "" {
+		return errors.New("the library has no account yet: save the user ID and the App Token in gosidian's Settings (the plugin's tab), or set ZEPP_USER_ID with ZEPPBRIDGE_APP_TOKEN")
 	}
-	if l.set.RegionHost != "" {
-		return l.writeAuth(l.set.UserID, l.set.RegionHost)
+	if a.RegionHost != "" {
+		return l.writeAuth(a.UserID, a.RegionHost)
 	}
-	host, err := l.findRegion(ctx)
+	host, err := l.findRegion(ctx, a.UserID)
 	if err != nil {
 		return err
 	}
 	l.log.Info("region", "host", host)
-	return l.writeAuth(l.set.UserID, host)
+	return l.writeAuth(a.UserID, host)
 }
 
 // findRegion tries Zepp's regions with a probe of a day's summary, which
 // imports nothing: the first that answers without an error holds the
 // account. A network error ends the search, as it would end every probe.
-func (l *Library) findRegion(ctx context.Context) (string, error) {
+func (l *Library) findRegion(ctx context.Context, userID string) (string, error) {
 	tried := map[string]string{}
-	for _, host := range regionHosts {
-		if err := l.writeAuth(l.set.UserID, host); err != nil {
+	for _, host := range l.set.regionChoices() {
+		if err := l.writeAuth(userID, host); err != nil {
 			return "", err
 		}
 		report, code, err := l.run(ctx, "probe", "--streams", "daily_summary", "--days", "1", "--json")
@@ -209,8 +211,8 @@ type SyncOptions struct {
 // (a stream failed, what was written stays) or busy (another sync held
 // the library: not a failure, the next run catches up).
 func (l *Library) Sync(ctx context.Context, o SyncOptions) (map[string]any, error) {
-	if l.set.AppToken == "" {
-		return nil, errors.New("ZEPPBRIDGE_APP_TOKEN is not set: the sync needs the App Token of the account (watchface.zepp.com)")
+	if l.current().AppToken == "" {
+		return nil, errors.New("no App Token: the sync needs the account's (watchface.zepp.com), saved in gosidian's Settings (the plugin's tab) or in ZEPPBRIDGE_APP_TOKEN")
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -299,7 +301,7 @@ func (l *Library) Status(ctx context.Context) (map[string]any, error) {
 	// failed parse (get_data_health says why, stream by stream).
 	report["notes"] = []any{"fetch, parse and write are each stream's last answer, not its records: Zepp's cloud answering empty (nothing new) counts as a failed parse, and the records the library holds stay. get_data_health gives each stream's reason."}
 	report["library"] = code != exitNotSetUp
-	report["token_set"] = l.set.AppToken != ""
+	report["token_set"] = l.current().AppToken != ""
 	if a, ok := l.readAuth(); ok {
 		report["region_host"] = a.RegionHost
 	}

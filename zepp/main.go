@@ -46,10 +46,10 @@ func run(port string, log *slog.Logger) error {
 	if set.TZ == "" {
 		log.Warn("TZ is not set: the library's days are UTC's, and a reading of 00:30 goes to the day before")
 	}
-	if set.AppToken == "" {
-		log.Warn("ZEPPBRIDGE_APP_TOKEN is not set: the library can be read, not synced")
-	}
 	p := NewPlugin(set, log)
+	if p.lib.current().AppToken == "" {
+		log.Warn("no App Token, in ZEPPBRIDGE_APP_TOKEN or saved from gosidian's Settings: the library can be read, not synced")
+	}
 	defer p.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

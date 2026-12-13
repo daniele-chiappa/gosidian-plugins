@@ -109,6 +109,7 @@ type manifest struct {
 		Access      string         `json:"access"`
 		Description string         `json:"description"`
 		Input       map[string]any `json:"input_schema"`
+		Internal    bool           `json:"internal"`
 	} `json:"tools"`
 	Permissions struct {
 		Files   bool     `json:"files"`
@@ -141,10 +142,22 @@ func TestManifest(t *testing.T) {
 	if !strings.Contains(raw, "ZeppBridge 3.2.1") {
 		t.Error("the description names ZeppBridge's version")
 	}
-	if len(m.Tools) != len(readTools)+1 || m.Tools[len(m.Tools)-1].Name != "sync_status" {
-		t.Fatalf("%d tools", len(m.Tools))
-	}
+	// The agents' tools, then the internal ones of the account's settings,
+	// which only gosidian calls.
+	agents := m.Tools[:0:0]
 	for _, tl := range m.Tools {
+		if tl.Internal {
+			if !strings.HasPrefix(tl.Name, "settings_") {
+				t.Errorf("%s: internal", tl.Name)
+			}
+			continue
+		}
+		agents = append(agents, tl)
+	}
+	if len(agents) != len(readTools)+1 || agents[len(agents)-1].Name != "sync_status" || len(m.Tools) != len(agents)+3 {
+		t.Fatalf("%d tools, %d the agents'", len(m.Tools), len(agents))
+	}
+	for _, tl := range agents {
 		if tl.Access != "read" || tl.Input["type"] != "object" {
 			t.Errorf("%s: %s %v", tl.Name, tl.Access, tl.Input)
 		}
@@ -361,7 +374,7 @@ func TestSyncAndRead(t *testing.T) {
 
 func TestSyncOutcomes(t *testing.T) {
 	for token, want := range map[string]string{"busy": "busy", "partial": "partial", "refused": "refused the App Token",
-		"net": "could not be reached", "": "ZEPPBRIDGE_APP_TOKEN is not set"} {
+		"net": "could not be reached", "": "no App Token"} {
 		env := testEnv(t)
 		env["ZEPPBRIDGE_APP_TOKEN"] = token
 		if token == "busy" || token == "partial" || token == "refused" {

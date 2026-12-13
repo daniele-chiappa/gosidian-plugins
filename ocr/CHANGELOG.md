@@ -4,6 +4,20 @@ The changes of the `ocr` plugin, newest first. A tag `ocr/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-ocr:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.3] — 2026-12-13
+
+The image built again from its base, with Debian's security fixes;
+nothing changes in the code or for gosidian. The manifest is the same
+but for the version.
+
+### Security
+- **glibc** 2.41-12+deb13u5 → 2.41-12+deb13u6 (CVE-2026-100290, high):
+  the Dockerfile runs `apt-get upgrade`, since `python:3.12-slim` lags
+  Debian's security updates.
+- Debian has no fix yet for its **sqlite3** (CVE-2026-119373,
+  CVE-2026-119374 and CVE-2026-119379): a release will take it when it
+  comes.
+
 ## [0.2.2] — 2026-12-07
 
 pypdfium2 5.15.2 and pip 26.3; nothing changes for gosidian. The manifest

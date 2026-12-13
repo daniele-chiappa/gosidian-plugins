@@ -138,6 +138,12 @@ func (p *Plugin) Manifest() map[string]any {
 	}
 	tools = append(tools, map[string]any{"name": "sync_status", "access": "read", "description": statusDescription,
 		"input_schema": object(nil, map[string]any{})})
+	// The account's settings, which gosidian's Settings read and save for
+	// the owner (the plugin's tab): internal tools, no agent's.
+	for _, t := range settingsTools {
+		tools = append(tools, map[string]any{"name": t.name, "access": t.access, "internal": true, "description": t.description,
+			"input_schema": object(nil, map[string]any{})})
+	}
 	nodes := []any{
 		map[string]any{"name": "sync", "tool": "sync", "input_schema": p.syncSchema(),
 			"description": "Pulls the watch's data from Zepp into the library: what changed since the last sync, or the days back. status is ok, partial (a stream failed, what was written stays) or busy (another sync held the library)",
@@ -161,6 +167,7 @@ func (p *Plugin) Manifest() map[string]any {
 	m := map[string]any{
 		"name": p.set.Name, "version": version, "gosidian": 1, "description": desc,
 		"nodes": nodes, "tools": tools,
+		"settings":    map[string]any{"schema": p.set.settingsSchema(), "get": "settings_get", "set": "settings_set", "test": "settings_test"},
 		"permissions": map[string]any{"files": false, "network": p.set.networkHosts()},
 	}
 	if p.site != nil {
@@ -398,6 +405,9 @@ func (p *Plugin) Handler() http.Handler {
 	ms.AddTool(mcp.NewToolWithRawSchema("read", "One of the plugin's reads of the library", rawSchema(p.readSchema())), p.handleReadNode)
 	ms.AddTool(mcp.NewToolWithRawSchema("day", "A day's note of the watch, for a diary", rawSchema(daySchema())), p.handleDay)
 	ms.AddTool(mcp.NewToolWithRawSchema("periods", "The days, the weeks or the months of the library, with their averages", rawSchema(periodsSchema())), p.handlePeriods)
+	for _, t := range settingsTools {
+		ms.AddTool(mcp.NewToolWithRawSchema(t.name, t.description, rawSchema(object(nil, map[string]any{}))), t.handler(p))
+	}
 	mcpH := server.NewStreamableHTTPServer(ms)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

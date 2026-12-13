@@ -4,6 +4,24 @@ The changes of the `exec` plugin, newest first. A tag `exec/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-exec:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.1.9] — 2026-12-13
+
+The image built again from its bases, with Alpine's security fixes, and
+Go named by its patch release; nothing changes in the code or for
+gosidian. The manifest is the same but for the version.
+
+### Security
+- **Python** 3.14.10-r2 → 3.14.11-r0 (CVE-2026-119170, high), the Python
+  of the steps, and **SQLite** 3.53.4-r0 → 3.54.1-r0 (CVE-2026-119373,
+  CVE-2026-119374 and CVE-2026-119379, high), which it links, with
+  **apk-tools** 3.0.12 and **libffi** 3.8.3: the image takes the Alpine
+  repository's packages as they are when it is built.
+
+### Changed
+- **Go**, the toolchain of the steps, stays 1.27.4: the Dockerfile names
+  `golang:1.27.4-alpine` instead of `golang:1.27-alpine`, which became
+  Go 1.27.5 on 2026-12-08; Dependabot moves it after its two weeks.
+
 ## [0.1.8] — 2026-12-07
 
 The MCP SDK's patch release; nothing changes for gosidian. The
