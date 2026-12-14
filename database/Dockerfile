@@ -1,7 +1,10 @@
 # gosidian-database: an archive of vectors (PostgreSQL with pgvector,
 # Qdrant, SQLite with sqlite-vec) for gosidian's pipelines and agents.
 # cgo for SQLite: built for the platform it runs on (amd64).
-FROM golang:1.27-alpine AS build
+# Go's patch release by name, on the Alpine of the final stage, for cgo
+# (golang:1.27-alpine moves the day one is out, and with 1.27.5 to
+# Alpine 3.25); Dependabot moves it after its two weeks.
+FROM golang:1.27.5-alpine3.24 AS build
 RUN apk add --no-cache gcc musl-dev sqlite-dev
 WORKDIR /src
 COPY go.mod go.sum ./

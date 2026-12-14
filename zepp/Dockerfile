@@ -15,9 +15,10 @@ COPY web/scripts ./scripts
 COPY web/test ./test
 RUN npx vitest run && npm run build
 
-# Go's patch release by name, over two weeks old (golang:1.27-alpine moves
-# the day one is out); Dependabot moves it after its two weeks.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS build
+# Go's patch release by name, on Alpine 3.24 as before
+# (golang:1.27-alpine moves the day one is out, and with 1.27.5 to
+# Alpine 3.25); Dependabot moves it after its two weeks.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

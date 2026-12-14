@@ -4,10 +4,10 @@
 # are (type stripping): there is no build step.
 
 # Go from its official image: Alpine's go is older than the projects need.
-# Its patch release by name, over two weeks old: golang:1.27-alpine moves
-# to a new one the day it is out (1.27.5 on 2026-12-08); Dependabot moves
-# this one after its two weeks.
-FROM golang:1.27.4-alpine AS go
+# Its patch release by name, on node's Alpine: golang:1.27-alpine moves
+# to a new one the day it is out (1.27.5 on 2026-12-08, with Alpine
+# 3.25); Dependabot moves this one after its two weeks.
+FROM golang:1.27.5-alpine3.24 AS go
 
 FROM node:24.22.3-alpine
 # The base's packages at their latest fixes: an image tag lags the Alpine

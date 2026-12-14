@@ -16,7 +16,10 @@ RUN npx vitest run \
  && npm run build \
  && node scripts/licenses.mjs /out/licenses
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+# Go's patch release by name, on the Alpine of the final stage
+# (golang:1.27-alpine moves the day one is out, and with 1.27.5 to
+# Alpine 3.25); Dependabot moves it after its two weeks.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

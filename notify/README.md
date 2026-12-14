@@ -456,7 +456,7 @@ show`, then `gosidian plugin accept`).
 ```yaml
 services:
   notify:
-    image: ghcr.io/daniele-chiappa/gosidian-notify:0.3.0
+    image: ghcr.io/daniele-chiappa/gosidian-notify:0.3.1
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${NOTIFY_TOKEN:?}
@@ -516,7 +516,7 @@ The plugin is Go (1.27): one binary, `github.com/mark3labs/mcp-go` for MCP,
 normalization; mail, HTTP and TLS are the standard library's.
 
 ```bash
-docker build --build-arg VERSION=0.3.0 -t gosidian-notify:0.3.0 notify/
+docker build --build-arg VERSION=0.3.1 -t gosidian-notify:0.3.1 notify/
 notify/scripts/test.sh              # go vet, gofmt and go test -race in the image's Go, beside a real ntfy and a Mailpit
 notify/scripts/separation-test.sh   # the image as in production, on a network with no way out
 ```

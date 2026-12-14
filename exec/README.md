@@ -279,7 +279,7 @@ Open to the registries (a gate that runs `npm ci`, `go mod download`,
 ```yaml
 services:
   exec:
-    image: ghcr.io/daniele-chiappa/gosidian-exec:0.1.9
+    image: ghcr.io/daniele-chiappa/gosidian-exec:0.1.10
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${EXEC_TOKEN:?}
@@ -334,7 +334,7 @@ server's environment.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.1.9 --build-context kit=agent-kit -t gosidian-exec:0.1.9 exec/
+docker build --build-arg VERSION=0.1.10 --build-context kit=agent-kit -t gosidian-exec:0.1.10 exec/
 exec/scripts/test.sh              # types and tests in the image's Node, as a user of their own
 exec/scripts/separation-test.sh   # the image as in production: users, secrets, limits, toolchains, a repository, a host over SSH
 ```
@@ -346,7 +346,7 @@ when `sshd` is installed, a real one. They run as a user without other
 processes: a step's `ulimit -u` counts its user's processes in the whole
 user namespace, and root inside a container is not exempt from it. The
 separation test also starts a throwaway sshd. The image (about 1.1 GB) is
-built for amd64; its Go comes from `golang:1.27-alpine`.
+built for amd64; its Go comes from `golang:1.27.5-alpine3.24`.
 
 ## Licenses
 

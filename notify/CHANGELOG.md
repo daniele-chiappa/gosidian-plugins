@@ -4,6 +4,28 @@ The changes of the `notify` plugin, newest first. A tag `notify/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-notify:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.3.1] — 2026-12-14
+
+The image built again with Go 1.27.5, for its security fixes; nothing
+changes in the code or for gosidian. The manifest is the same but for the
+version.
+
+### Security
+- **Go** 1.27.4 → 1.27.5, which compiles the server: GO-2026-7037 and
+  GO-2026-7039 (allocations and memory in the parsing of media types and
+  of `mime/multipart`'s headers), GO-2026-7038 (`encoding/json`'s memory
+  on errors), GO-2026-7049 (an HTTPS proxy's HTTP/2 connection pooled
+  under the target's authority), GO-2026-7051 (CPU in IDNA) and
+  GO-2026-7052 (CPU in `httputil.ReverseProxy` with many trailers). The
+  Dockerfile names `golang:1.27.5-alpine3.24`, on the Alpine of the final
+  stage, instead of `golang:1.27-alpine`, which moved to 1.27.5 on
+  2026-12-08 and to Alpine 3.25 with it; Dependabot moves it after its two
+  weeks.
+
+### Changed
+- **apk-tools** 3.0.11 → 3.0.12 in the image, as Alpine's repository has
+  it.
+
 ## [0.3.0] — 2026-12-07
 
 The plugin is now Go: one static binary instead of TypeScript on Node,

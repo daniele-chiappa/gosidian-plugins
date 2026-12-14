@@ -6,6 +6,24 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-14
+
+The image built again with Go 1.27.5, for its security fixes; nothing
+changes in the code or for gosidian. The manifest is the same but for the
+version.
+
+### Security
+- **Go** 1.27.4 → 1.27.5, which compiles the server: GO-2026-7037 and
+  GO-2026-7039 (allocations and memory in the parsing of media types and
+  of `mime/multipart`'s headers), GO-2026-7038 (`encoding/json`'s memory
+  on errors), GO-2026-7049 (an HTTPS proxy's HTTP/2 connection pooled
+  under the target's authority), GO-2026-7051 (CPU in IDNA) and
+  GO-2026-7052 (CPU in `httputil.ReverseProxy` with many trailers). The
+  Dockerfile names `golang:1.27.5-alpine3.24`, on Alpine 3.24 as before,
+  instead of `golang:1.27.4-alpine` (`golang:1.27-alpine` moved to 1.27.5
+  on 2026-12-08, and to Alpine 3.25 with it); Dependabot moves it after
+  its two weeks.
+
 ## [0.4.1] — 2026-12-13
 
 The first public release after 0.3.1, so 0.4.0, below, comes out with
