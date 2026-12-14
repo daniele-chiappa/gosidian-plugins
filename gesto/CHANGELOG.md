@@ -1,0 +1,42 @@
+# Changelog — gosidian-gesto
+
+The changes of the `gesto` plugin, newest first. A tag `gesto/vX.Y.Z`
+publishes `ghcr.io/daniele-chiappa/gosidian-gesto:X.Y.Z`, and its release
+notes are its section here.
+
+## [Unreleased]
+
+## [0.1.0] — 2026-12-14
+
+The first release: [Gesto](https://github.com/daniele-chiappa/gesto)'s
+exercises for gosidian's agents, and its viewer as the app of the notes
+`type: gesto`. It builds on the image `ghcr.io/daniele-chiappa/gesto`
+0.1.0. The app needs gosidian v2.188.0 or later; the note's picture as an
+attachment v2.189.0; the exercise played inside the note v2.190.0.
+
+### Added
+- **The tools** `catalog`, `validate`, `render` and `exercise`
+  (`gesto_<tool>`, `read`): what an exercise can name, the report on one
+  (errors with their place; each pose's balance, contacts and joint loads;
+  the phases' timing; the muscles at work, also in wger's and
+  free-exercise-db's names), a PNG sheet of its moments and views, and a
+  note of Gesto's library. `render` takes a `palette`, a `theme`, a `look`
+  (skin or muscles) and a `pick` (a muscle or group picked out).
+- **The note's picture**: `preview` (`write`) draws one row of the poses
+  and gives it back as `<name>.png`. gosidian keeps it among the project's
+  attachments and rewrites the result's `line` as its link, which goes at
+  the top of the note.
+- **Any body**: `validate`, `render` and `preview` take a `build` (height
+  in metres, weight in kilograms, muscle 0..1, and the proportions of
+  `shape`), and the report gives the body's height.
+- **The app** at `/app/`: with `GESTO_PUBLIC_URL` the manifest offers it
+  for the notes `type: gesto`, through the bridge `block/1`. It plays the
+  note's ```` ```gesto ```` block and is its editor: IK handles, joints
+  within their limits, phases, tempo, reps, contacts, equipment, poses from
+  a library, undo and redo. Each change rewrites only its own entry of the
+  block, saved on the note's etag. `view=inline` plays the body alone
+  inside the note, and gosidian's bar under it opens the editor.
+- **The «Corpo» tab**: one person's build for every exercise, or from
+  three photos (MediaPipe in the browser; the photos never leave the page,
+  the skin stays in the browser, only the numbers go into a note).
+- Renders on Mesa's lavapipe, with no GPU; `GESTO_RENDERS` of them at once.

@@ -322,7 +322,7 @@ updates:
 
   # The base images of the Dockerfiles
   - package-ecosystem: "docker"
-    directories: ["/storage", "/docling", "/pi", "/claude", "/exec", "/database", "/images", "/ocr", "/preview", "/notify", "/docling-rs", "/office", "/zepp", "/chat"]
+    directories: ["/storage", "/docling", "/pi", "/claude", "/exec", "/database", "/images", "/ocr", "/preview", "/notify", "/docling-rs", "/office", "/zepp", "/chat", "/gesto"]
     schedule:
       interval: "weekly"
       day: "monday"

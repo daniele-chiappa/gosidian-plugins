@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for the gesto command in the tests: fixed answers, the
+# arguments it got written to $FAKE_LOG.
+[ -n "${FAKE_LOG:-}" ] && echo "$*" >> "$FAKE_LOG"
+case "$1" in
+version) echo 9.9.9 ;;
+catalog) echo '{"guide":["write angles"],"joints":[{"name":"hip_l"}]}' ;;
+exercises)
+  case "$2" in
+  ponte) printf -- '---\ntype: gesto\ntitle: Ponte\n---\n' ;;
+  *) echo "gesto: no exercise \`$2\` in the library: ponte" >&2; exit 2 ;;
+  esac ;;
+validate)
+  input=$(cat)
+  case "$input" in
+  *broken*) echo '{"ok":false,"errors":[{"level":"error","at":"poses.a.hip_l","message":"outside"}],"warnings":[]}'; exit 1 ;;
+  *slow*) sleep 5 ;;
+  *crash*) echo "gesto: the body would not load" >&2; exit 2 ;;
+  esac
+  echo '{"ok":true,"errors":[],"warnings":[]}' ;;
+render)
+  input=$(cat)
+  case "$input" in
+  *broken*) echo '{"ok":false,"errors":[{"level":"error","at":"phases[0]","message":"no pose"}],"warnings":[]}'; exit 1 ;;
+  esac
+  out=""
+  while [ $# -gt 0 ]; do [ "$1" = --out ] && out=$2; shift; done
+  printf '\211PNG fake' > "$out"
+  echo "{\"ok\":true,\"files\":[\"$out\"],\"columns\":[{\"label\":\"top\"}],\"rows\":[\"side\"]}" ;;
+*) echo "usage" >&2; exit 2 ;;
+esac
