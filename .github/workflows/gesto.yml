@@ -132,7 +132,7 @@ jobs:
           # The library's first exercise, validated and rendered.
           python3 -I - "$RUNNER_TEMP" <<'PY' | call > "$RUNNER_TEMP/render.txt"
           import json, sys
-          squat = "preset: male\nposes:\n  top: {}\n  bottom: {hip: 100, knee: 110, ankle: 28, trunk: 22}\nphases:\n  - {from: top, to: bottom}\n  - {from: bottom, to: top}\ncontacts: {foot_l: floor, foot_r: floor}\n"
+          squat = "preset: male\nposes:\n  top: {}\n  bottom: {hip: 100, knee: 110, ankle: 28, trunk: 22}\nphases:\n  - {from: top, to: bottom, seconds: 2, kind: eccentric}\n  - {from: bottom, to: top, seconds: 2, kind: concentric}\ncontacts: {foot_l: floor, foot_r: floor}\n"
           print(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                             "params": {"name": "render", "arguments": {"exercise": squat, "views": ["front"]}}}))
           PY

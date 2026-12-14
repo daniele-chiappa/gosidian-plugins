@@ -6,7 +6,20 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-12-14
+
+The first image of the plugin. 0.1.0's tag stopped at the release
+workflow's check: its sample exercise gave its phases no duration, which
+Gesto 0.1.0 asks for (`seconds`, or a `tempo`). The plugin is 0.1.0's but
+for the version; 0.1.0, below, comes out with it.
+
+### Fixed
+- **The release workflow's sample exercise** has the phases' `seconds`
+  and `kind`, as Gesto 0.1.0 validates it.
+
 ## [0.1.0] — 2026-12-14
+
+Tagged but not published: it came out with 0.1.1, above.
 
 The first release: [Gesto](https://github.com/daniele-chiappa/gesto)'s
 exercises for gosidian's agents, and its viewer as the app of the notes
