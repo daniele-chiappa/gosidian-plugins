@@ -278,6 +278,45 @@ func (l *Library) Sync(ctx context.Context, o SyncOptions) (map[string]any, erro
 	return report, nil
 }
 
+// Upgrade brings a library an older ZeppBridge wrote to the schema of the
+// image's: a new ZeppBridge reads it only after zeppbridge-cli reprocess,
+// which needs no network (3.4.0 over 3.2.1's: schema v53 to v60, its 680
+// stored answers parsed again in 2 s). Until then every read answers
+// schema_mismatch. It runs once at the start, and when a status finds the
+// library behind; it says whether it upgraded.
+func (l *Library) Upgrade(ctx context.Context) (bool, error) {
+	if !l.Exists() {
+		return false, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sctx, cancel := context.WithTimeout(ctx, l.set.CallTimeout)
+	report, _, err := l.run(sctx, "status", "--json")
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	if report["errorKind"] != "schema_mismatch" {
+		return false, nil
+	}
+	l.log.Info("the library is behind the image's ZeppBridge: upgrading it", "message", report["message"])
+	rctx, cancel := context.WithTimeout(ctx, l.set.SyncTimeout)
+	defer cancel()
+	rep, code, err := l.run(rctx, "reprocess", "--json")
+	if err != nil {
+		return false, err
+	}
+	if code != exitOK || rep["ok"] != true {
+		if msg, ok := rep["message"].(string); ok && msg != "" {
+			return false, fmt.Errorf("zeppbridge-cli reprocess ended with exit %d: %s", code, msg)
+		}
+		return false, fmt.Errorf("zeppbridge-cli reprocess ended with exit %d", code)
+	}
+	l.log.Info("library upgraded", "from", rep["fromRevision"], "to", rep["toRevision"],
+		"answers", rep["rawRecords"], "seconds", rep["elapsedSeconds"])
+	return true, nil
+}
+
 // Status is ZeppBridge's state of the library, read without the network:
 // when it was last synced, the streams, what is pending.
 func (l *Library) Status(ctx context.Context) (map[string]any, error) {
@@ -286,6 +325,17 @@ func (l *Library) Status(ctx context.Context) (map[string]any, error) {
 	report, code, err := l.run(ctx, "status", "--json")
 	if err != nil {
 		return nil, err
+	}
+	if report["errorKind"] == "schema_mismatch" {
+		// A library put back from a copy, or the start's upgrade not done:
+		// upgrade it, then read again.
+		if up, uerr := l.Upgrade(ctx); uerr != nil {
+			l.log.Warn("upgrade", "err", uerr)
+		} else if up {
+			if report, code, err = l.run(ctx, "status", "--json"); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if report == nil {
 		report = map[string]any{}
@@ -296,10 +346,11 @@ func (l *Library) Status(ctx context.Context) (map[string]any, error) {
 		// does without.
 		report["message"] = "No library yet: the node zepp.sync makes it, with the account's App Token and user ID."
 	}
-	// A stream's fetch, parse and write are the states of its last
-	// answer, not of its records: an empty answer from Zepp counts as a
-	// failed parse (get_data_health says why, stream by stream).
-	report["notes"] = []any{"fetch, parse and write are each stream's last answer, not its records: Zepp's cloud answering empty (nothing new) counts as a failed parse, and the records the library holds stay. get_data_health gives each stream's reason."}
+	// A stream's fetch, parse and write are ZeppBridge's states, not its
+	// records. 3.2.1 gave the last answer's, where an empty answer from
+	// Zepp counted as a failed parse; 3.4.0 gives parseErrorKind and says
+	// ok after a sync whose report had the stream failed.
+	report["notes"] = []any{"fetch, parse and write are ZeppBridge's states of each stream, not its records: the records the library holds stay when Zepp's answer is empty or cannot be read. A sync's own report, and get_data_health, say what each stream got and why."}
 	report["library"] = code != exitNotSetUp
 	report["token_set"] = l.current().AppToken != ""
 	if a, ok := l.readAuth(); ok {

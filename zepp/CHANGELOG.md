@@ -6,6 +6,67 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-17
+
+ZeppBridge 3.4.0 in place of 3.2.1, and its four analyses as reads for
+the agents. Its library has a new schema (v60 over v53), which the plugin
+upgrades by itself at its first start, in seconds and with no network.
+The manifest gains the four reads and changes its version: accept it again
+(`gosidian plugin accept --pending`).
+
+Copy the volume `/data` before the update: 0.4.2 does not read the new
+schema, so going back needs the library as it was.
+
+### Added
+- **ZeppBridge's four analyses**, worked out from the library with no
+  network, `read` like the others:
+  - `get_strength_progress`: per exercise, each session's heaviest weight,
+    reps, volume, an estimated 1RM and the personal records; per week, the
+    sets and volume of each muscle group;
+  - `get_route_comparison`: the workouts on one route against each other,
+    with no coordinates;
+  - `get_heart_rate_zone_weeks`: the weeks' seconds in each heart-rate
+    zone, with the zone model the user chose in ZeppBridge's desktop app
+    (the plugin cannot choose one: without it, `zone_model_not_chosen`);
+  - `get_period_comparison`: two periods' workouts, sleep, recovery and
+    activity, with their coverage, by default the last 28 days against the
+    28 before.
+- **The library upgraded at the start**: a library an older ZeppBridge
+  wrote is read by 3.4.0 only after `zeppbridge-cli reprocess`, which
+  parses its stored answers again (680 in 2 s on our test library). The
+  plugin runs it when it starts and finds the library behind, and again
+  when `sync_status` does; until then the reads answer `schema_mismatch`.
+
+### Changed
+- **ZeppBridge 3.2.1 → 3.4.0**:
+  - `lastCloudSyncAt` of `sync_status` moves with every sync, now with
+    `lastCloudSyncOutcome` (`ok`, `partial`): with 3.2.1 only ZeppBridge's
+    desktop app wrote it, and it stayed at the library's first fill.
+  - Fixes to the data: a strength set's weight is no longer ten times too
+    high, a day's food totals are no longer overwritten by one entry's and
+    every food of an entry is listed, the night's oxygen desaturation index
+    goes on the local day, blood oxygen samples stay when a day is synced
+    again, a day without sleep takes the resting heart rate the watch
+    measured, and cloud code 222 is free training. Workouts edited in the
+    Zepp app in the last 30 days are fetched again at a sync.
+- **`sync_status`'s note**: the states of a stream are ZeppBridge's, which
+  3.4.0 reports differently; the note no longer says that an empty answer
+  counts as a failed parse.
+
+### Fixed
+- **English**: 3.4.0's new texts come in English, as the others do: a
+  partial sync, a stream's answer it could not decode, an unknown section
+  of `get_workout_series`, and `get_food_data`'s note, which gained
+  `detailCoverage`.
+
+### Known issues
+- **The `heart_rate` stream** fails with 3.4.0 on accounts whose answers
+  carry `heartRateData` in a form it does not read. Their syncs end
+  `partial`: the other streams are written, and the nights keep their heart
+  rate, which comes with the sleep. Reported as
+  [ZeppBridge#186](https://github.com/lingcang728/ZeppBridge/issues/186) and
+  fixed on its main branch, for the release after 3.4.1.
+
 ## [0.4.2] — 2026-12-14
 
 The image built again with Go 1.27.5, for its security fixes; nothing

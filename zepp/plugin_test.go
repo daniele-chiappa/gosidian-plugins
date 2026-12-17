@@ -139,7 +139,7 @@ func TestManifest(t *testing.T) {
 	if hasCJK(raw) {
 		t.Errorf("the manifest has ZeppBridge's Chinese: %s", raw)
 	}
-	if !strings.Contains(raw, "ZeppBridge 3.2.1") {
+	if !strings.Contains(raw, "ZeppBridge 3.4.0") {
 		t.Error("the description names ZeppBridge's version")
 	}
 	// The agents' tools, then the internal ones of the account's settings,
@@ -273,7 +273,7 @@ func TestSyncAndRead(t *testing.T) {
 	st, msg := callTool(t, c, "sync_status", nil, "health")
 	stNotes, _ := json.Marshal(st["notes"])
 	if msg != "" || st["library"] != false || st["token_set"] != true || st["dataDir"] != nil ||
-		!strings.Contains(st["message"].(string), "zepp.sync makes it") || !strings.Contains(string(stNotes), "counts as a failed parse") {
+		!strings.Contains(st["message"].(string), "zepp.sync makes it") || !strings.Contains(string(stNotes), "the records the library holds stay") {
 		t.Errorf("status %v %q", st, msg)
 	}
 	// Another project is refused, and a call with none.
@@ -424,10 +424,52 @@ func TestHealth(t *testing.T) {
 	w := httptest.NewRecorder()
 	p.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
 	var h map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &h); err != nil || h["status"] != "ok" || h["zeppbridge"] != "3.2.1" || h["library"] != false {
+	if err := json.Unmarshal(w.Body.Bytes(), &h); err != nil || h["status"] != "ok" || h["zeppbridge"] != "3.4.0" || h["library"] != false {
 		t.Errorf("health %d %s", w.Code, w.Body)
 	}
 	if w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("headers %v", w.Header())
+	}
+}
+
+// A library an older ZeppBridge wrote is upgraded with reprocess, once: by
+// the start's Upgrade, and by a status that finds it behind.
+func TestLibraryUpgrade(t *testing.T) {
+	env := testEnv(t)
+	p := testPlugin(t, env)
+	dir := env["ZEPPBRIDGE_DATA_DIR"]
+	calls := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+		return string(b)
+	}
+	// No library: nothing to upgrade.
+	if up, err := p.lib.Upgrade(context.Background()); up || err != nil {
+		t.Fatalf("no library: %v %v", up, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "zepp.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old-schema"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if up, err := p.lib.Upgrade(context.Background()); !up || err != nil {
+		t.Fatalf("old schema: %v %v", up, err)
+	}
+	if up, err := p.lib.Upgrade(context.Background()); up || err != nil {
+		t.Fatalf("upgraded already: %v %v", up, err)
+	}
+	if n := strings.Count(calls(), "reprocess --json"); n != 1 {
+		t.Errorf("reprocess ran %d times:\n%s", n, calls())
+	}
+	// A library put back from a copy: the status upgrades it and reads again.
+	if err := os.WriteFile(filepath.Join(dir, "old-schema"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := p.lib.Status(context.Background())
+	if err != nil || st["ok"] != true || st["errorKind"] != nil {
+		t.Errorf("status after the upgrade: %v %v", st, err)
+	}
+	if n := strings.Count(calls(), "reprocess --json"); n != 2 {
+		t.Errorf("reprocess ran %d times:\n%s", n, calls())
 	}
 }

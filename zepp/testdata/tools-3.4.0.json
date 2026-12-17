@@ -451,6 +451,146 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
+   "description": "力量训练进步：每个动作每一场的最高重量、每个重量下的次数、单组与单场容量、估算 1RM，个人纪录（newRecords 是这一场刷新了什么，和之前的全部历史比），每周各肌群的组数与容量（只算主练；secondarySets 是当辅助的组数，只说明参与度），以及另列的手表训练负荷。用户起的本地名、归并和肌群修正已经套上，Zepp 原始编号在 sourceCodes。重量一律 kg。估算 1RM 只在 oneRepMaxMaxReps 次以内的组上算，公式在 oneRepMaxFormula，是估算不是实测。没有逐组记录的场次列在coverage.missing，没算进任何曲线和纪录；没录重量的组只算组数。metrics 写明每项的来源、单位、时间窗和覆盖。没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "actionCode": {
+      "description": "只看这个动作（返回里的 actionCode 或 sourceCodes）。",
+      "type": "integer"
+     },
+     "days": {
+      "default": 84,
+      "description": "往回多少天，含今天。3650 就是全部。",
+      "maximum": 3650,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "limit": {
+      "default": 8,
+      "description": "最多给几个动作，练得多的在前；totalExercises 是一共几个。",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "muscleGroup": {
+      "description": "只看练到这个肌群的动作（主练或辅助）。",
+      "enum": [
+       "chest",
+       "back",
+       "shoulders",
+       "biceps",
+       "triceps",
+       "forearms",
+       "core",
+       "glutes",
+       "legs"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "get_strength_progress"
+  },
+  {
+   "annotations": {
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "同一条路线的历次对比（跑、骑、走 / 徒步）：锚点那次和其他几次的用时、距离、配速 s/km、平均心率、训练负荷，以及锚点、上一次、其余几次的中位数与范围。同一条路线的规则在 rule：起终点、距离、轨迹都要对得上；differentTrack 是起终点一样但走了另一条路的次数，没算进来。比不成时 reason 写明原因。不返回坐标。天气、路况、当天状态不在数据里，不要当成已知。没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "days": {
+      "default": 730,
+      "description": "在最近多少天里找，含今天。3650 就是全部。",
+      "maximum": 3650,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "limit": {
+      "default": 20,
+      "maximum": 39,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "workoutId": {
+      "description": "拿哪一次当锚点；不给就挑最近一条走过至少三次的路线。",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "get_route_comparison"
+  },
+  {
+   "annotations": {
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "每周运动时在五个心率区间里各待了多少秒（一个逐点心率算一秒）。区间只用用户自己在 ZeppBridge 里选的模型和基准，没选时 reason 是 zone_model_not_chosen：请用户去训练页选，不要自己用 220−年龄之类的公式代替。每周写明练了几次、其中几次有逐点心率；没有的那几次不在秒数里。没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "days": {
+      "default": 84,
+      "description": "往回多少天，含今天。3650 就是全部。",
+      "maximum": 3650,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "get_heart_rate_zone_weeks"
+  },
+  {
+   "annotations": {
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "两段时间对比：a 是要看的那段，b 是拿来比的那段。运动的次数、时长、距离、训练负荷是合计（aggregation=sum，change 按每周比）；睡眠、恢复、活动是有数据的那几天的平均，缺的天不当 0。每项两边都给来源、时间窗和覆盖（have / total 天或次）；有一边没数据、覆盖不到 minCoverage、或者超出本机库的范围，就不给 change 并在 reason 写明。差异不等于因果，别下原因的结论。都不给参数就是到昨天为止的 28 天和它前面的 28 天。没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "compareEndDate": {
+      "description": "b 的最后一天，含。",
+      "format": "date",
+      "type": "string"
+     },
+     "compareStartDate": {
+      "description": "b 的第一天；不给就是紧挨在 a 前面、同样长的一段。",
+      "format": "date",
+      "type": "string"
+     },
+     "days": {
+      "default": 28,
+      "description": "没给日期时两段各多少天。",
+      "maximum": 3650,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "endDate": {
+      "description": "a 的最后一天，含。",
+      "format": "date",
+      "type": "string"
+     },
+     "startDate": {
+      "description": "a 的第一天（本地日）。",
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "get_period_comparison"
+  },
+  {
+   "annotations": {
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
    "description": "近期训练与恢复一次给齐：按本地日对齐的每日表（准备度、静息心率及基线（取自睡眠汇总的 rhr，不是睡眠平均心率）、睡眠 HRV 及基线、压力、每日训练负荷、步数、睡眠时长与评分、小睡、当天练了几次）、窗口内每次运动的摘要（时长、距离、配速 s/km、心率、爬升、负荷、训练效果、手表 RPE、用户自己打的 userRpe 与酸痛部位 soreness、各心率区间秒数）、距上次运动几天、今天起已生效的训练计划、窗口内的生活事件（epoch=true 的是用户起了名的纪元，如「备战首马」「伤后恢复」）。单位在 units 字段。只给原始值，漂移、有氧效率、负荷比请自己算。没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
    "inputSchema": {
     "additionalProperties": false,

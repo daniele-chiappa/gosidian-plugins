@@ -48,6 +48,7 @@ All `read`, for the agents of a project the owner exposes the plugin in
 | `list_sleep_sessions`, `get_sleep_detail` | the nights, one in detail |
 | `get_food_data` | the food logged in Zepp: daily calories and macros, the entries |
 | `list_life_events`, `get_data_health`, `get_training_plan` | the events recorded in ZeppBridge, the library's coverage, the training plans |
+| `get_strength_progress`, `get_route_comparison`, `get_heart_rate_zone_weeks`, `get_period_comparison` | ZeppBridge's analyses: strength progress and records per exercise and muscle group, the workouts on one route, the weeks' heart-rate zones (with a zone model chosen in ZeppBridge's desktop app), two periods compared |
 | `sync_status` | when the library was last synced, and how it went |
 
 ## The nodes
@@ -229,7 +230,7 @@ gap in the line, never a zero.
 ```yaml
 services:
   zepp:
-    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.4.2
+    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.0
     restart: unless-stopped
     env_file: [zepp.env]          # ZEPPBRIDGE_APP_TOKEN, ZEPP_USER_ID
     environment:
@@ -301,7 +302,7 @@ sh zepp/scripts/test.sh
 
 vet, gofmt and the tests with the race detector, in `golang:alpine`, then
 the page's types, tests and build in the Node of the Dockerfile. The test
-binary stands in for `zeppbridge-mcp` (with the tools of ZeppBridge 3.2.1
+binary stands in for `zeppbridge-mcp` (with the tools of ZeppBridge 3.4.0
 in `testdata`) and for `zeppbridge-cli`: neither ZeppBridge nor the
 network is needed.
 

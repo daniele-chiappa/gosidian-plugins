@@ -64,6 +64,13 @@ func run(port string, log *slog.Logger) error {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
+	// A library of an older ZeppBridge is upgraded while the plugin
+	// answers: the reads find it ready seconds later.
+	go func() {
+		if _, err := p.lib.Upgrade(ctx); err != nil {
+			log.Warn("the library could not be upgraded: reads answer schema_mismatch until a sync does it", "err", err)
+		}
+	}()
 	log.Info("gosidian-zepp", "version", version, "zeppbridge", p.upstream, "name", set.Name, "port", port,
 		"tools", len(p.tools), "projects", set.Projects, "routes", set.Routes, "library", p.lib.Exists())
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

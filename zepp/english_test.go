@@ -35,6 +35,16 @@ func TestEnglishUnitsAndMessages(t *testing.T) {
 		err.Error() != "ZeppBridge: source is missing" {
 		t.Errorf("a missing argument: %v", err)
 	}
+	// ZeppBridge 3.4.0: a partial sync, a stream it could not decode, a section get_workout_series does not know.
+	for zh, en := range map[string]string{
+		"至少一个核心数据流失败；同步未报告成功":                                                                                       "At least one core stream failed: the sync did not report success.",
+		"数据不可用: heart_rate: heartRateData 不是合法 base64: Invalid padding; heartRateData 不是合法 base64: Invalid padding": "No data: heart_rate: ZeppBridge could not decode heartRateData (not valid base64: Invalid padding).",
+		"未知的 section：nope。可选 summary、samples、route、pauses、splits、laps、climbs、strength。":                             "Unknown section nope: one of summary, samples, route, pauses, splits, laps, climbs, strength.",
+	} {
+		if got, ok := englishText(zh); !ok || got != en {
+			t.Errorf("%q: %q", zh, got)
+		}
+	}
 	if got := englishMessage("数据不可用"); got != "数据不可用 (ZeppBridge's message, in Chinese)" {
 		t.Errorf("an unknown message: %q", got)
 	}

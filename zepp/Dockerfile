@@ -35,8 +35,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # gives and GitHub's attestation of the release's build signs (checked when
 # the version changes: gh attestation verify <zip> -R lingcang728/ZeppBridge).
 FROM debian:trixie-slim AS zeppbridge
-ARG ZEPPBRIDGE_VERSION=3.2.1
-ARG ZEPPBRIDGE_SHA256=823d74069b30382a591e175af4326dc66564bb7c56dacf2f5eebf82d036fec22
+ARG ZEPPBRIDGE_VERSION=3.4.0
+ARG ZEPPBRIDGE_SHA256=54dd1cfd67bc7bde88f4c06c1e48da99eb3b90a156dc1bac88d08b0ce9bb4a70
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl unzip \
  && curl -fsSL -o /tmp/tools.zip \
@@ -56,7 +56,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG VERSION=dev
 ARG REVISION=
-ARG ZEPPBRIDGE_VERSION=3.2.1
+ARG ZEPPBRIDGE_VERSION=3.4.0
 LABEL org.opencontainers.image.title="gosidian-zepp" \
       org.opencontainers.image.description="A Zepp or Amazfit watch's health and training data for gosidian, synced and read with ZeppBridge" \
       org.opencontainers.image.source="https://github.com/daniele-chiappa/gosidian-plugins" \

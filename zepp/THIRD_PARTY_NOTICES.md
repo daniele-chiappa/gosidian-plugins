@@ -8,13 +8,13 @@ this folder adds are in the image under `/licenses`.
 ## ZeppBridge
 
 `zeppbridge-cli` and `zeppbridge-mcp` (`/usr/local/bin`) are
-[ZeppBridge](https://github.com/lingcang728/ZeppBridge) 3.2.1, MIT
+[ZeppBridge](https://github.com/lingcang728/ZeppBridge) 3.4.0, MIT
 (`ZeppBridge-LICENSE.txt`), from the release's
-`zeppbridge-tools-3.2.1-Linux-x64.zip`, unmodified. Its `NOTICE`
+`zeppbridge-tools-3.4.0-Linux-x64.zip`, unmodified. Its `NOTICE`
 (`ZeppBridge-NOTICE.txt`) credits the workout-detail decoding derived
 from zepp-fit-extractor, Apache-2.0 (`Apache-2.0.txt`). The programs link
 the Rust crates that ZeppBridge's `src-tauri/Cargo.lock` lists at the tag
-`v3.2.1`, under their own licenses.
+`v3.4.0`, under their own licenses.
 
 ZeppBridge is an independent project, not a product of Zepp; Zepp and
 Amazfit are marks of their owners.
