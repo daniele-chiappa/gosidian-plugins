@@ -6,6 +6,25 @@ section here.
 
 ## [Unreleased]
 
+## [0.4.8] — 2026-12-17
+
+minimatch and semver at versions that fix their latest advisories, and
+Node named by its patch release. Nothing changes in the plugin's code or for gosidian.
+The manifest is the same but for the version.
+
+### Security
+- **minimatch** 11.0.9 → 11.0.10
+  ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w),
+  low), which pi brings: a `__proto__` key in the options of one match
+  could change how later ones read the same pattern. The override in
+  package.json takes 11.0.10, the latest over two weeks old.
+- **semver** 7.8.5 → 7.8.6
+  ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6),
+  moderate), which pi brings too: a crafted version range took very long to
+  read. It is an override as well.
+- **BusyBox** 1.37.0-r32 → 1.37.0-r34 (CVE-2026-38753 and CVE-2026-38754,
+  low), as the image is built again on Alpine's packages of the day.
+
 ### Changed
 - **Node** 24.23.0 → 24.22.3: the Dockerfile names `node:24.22.3-alpine`
   instead of `node:24-alpine`, which follows Node's latest release (24.23.0

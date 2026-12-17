@@ -4,6 +4,18 @@ The changes of the `exec` plugin, newest first. A tag `exec/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-exec:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.1.11] — 2026-12-17
+
+The image built again with Alpine's security fixes; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **SQLite** 3.54.1-r0 → 3.54.1-r1, the library Python links
+  (CVE-2026-119586, high): the flaw is in the `sqlite3` command's
+  `.recover`, and the image does not have that command.
+- **BusyBox** 1.37.0-r32 → 1.37.0-r34 (CVE-2026-38753 and CVE-2026-38754,
+  low): a crafted script could crash its `awk` or its `ash`.
+
 ## [0.1.10] — 2026-12-14
 
 The image built again with Go 1.27.5, for its security fixes; nothing

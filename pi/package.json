@@ -1,6 +1,6 @@
 {
   "name": "gosidian-pi",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "private": true,
   "type": "module",
   "description": "A gosidian plugin whose node runs a pi agent (pi.dev) on the files a pipeline hands it",
@@ -26,6 +26,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
-    "minimatch": "11.0.9"
+    "minimatch": "11.0.10",
+    "semver": "7.8.6"
   }
 }
