@@ -6,6 +6,16 @@ section here.
 
 ## [Unreleased]
 
+## [0.4.9] — 2026-12-18
+
+The image built again with Alpine's security fixes; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **BusyBox** 1.37.0-r34 → 1.37.0-r35 (CVE-2026-124747, high): its
+  `wget`, resuming a download from an FTP server, could overflow a buffer
+  on the size the server gives; the plugin never runs `wget`.
+
 ## [0.4.8] — 2026-12-17
 
 minimatch and semver at versions that fix their latest advisories, and

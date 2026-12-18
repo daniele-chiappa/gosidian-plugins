@@ -5,6 +5,18 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.1.6] — 2026-12-18
+
+The image built again with Debian's security fixes; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **shadow** 1:4.17.4-2+deb13u1 → 1:4.17.5-0+deb13u1, in `passwd` and
+  `login.defs` (CVE-2026-150246, DSA-6714-1, high): a privileged
+  process passing an attacker's text to `usermod` could let a local
+  user overwrite the password file; nothing in the image runs
+  `usermod`.
+
 ## [0.1.5] — 2026-12-13
 
 The image built again from its base, with Debian's security fixes;

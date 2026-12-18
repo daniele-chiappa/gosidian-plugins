@@ -4,6 +4,22 @@ The changes of the `preview` plugin, newest first. A tag
 `preview/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-preview:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.1.9] — 2026-12-18
+
+The image built again with Alpine's security fixes; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **BusyBox** 1.37.0-r32 → 1.37.0-r35 (CVE-2026-124747, high): its
+  `wget`, resuming a download from an FTP server, could overflow a buffer
+  on the size the server gives; the plugin never runs `wget`.
+  r34 is in it too (CVE-2026-38753 and CVE-2026-38754, low): a crafted
+  script could crash its `awk` or its `ash`.
+
+### Changed
+- **apk-tools** 3.0.11 → 3.0.12 in the image, as Alpine's repository
+  has it.
+
 ## [0.1.8] — 2026-12-07
 
 The MCP SDK's and Playwright's patch releases; nothing changes for

@@ -89,7 +89,7 @@ gosidian.
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.5
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.6
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true

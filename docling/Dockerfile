@@ -31,7 +31,10 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sou
  && for l in zh ja ko ar el ru he; do fc-list ":lang=$l" | grep -q . || { echo "no font for $l"; exit 1; }; done
 
 # The CPU builds of torch: the CUDA ones are gigabytes the plugin never uses.
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0
+# Its index has no date to stop at, so the dependencies it would take newer
+# are named too (numpy, filelock), as the release before had them.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0 \
+      numpy==2.5.4 filelock==4.2.4
 # The rest resolves as PyPI stood on PYPI_BEFORE: the same build every time,
 # and no package younger than two weeks at release (rapidocr 3.10.0 broke
 # docling 2.130 two days after it came out).

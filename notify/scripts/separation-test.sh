@@ -16,7 +16,7 @@
 # server running, no capability, the root read-only.
 #
 #   notify/scripts/separation-test.sh                 build gosidian-notify:test, then test it
-#   IMAGE=gosidian-notify:0.3.1 notify/scripts/separation-test.sh
+#   IMAGE=gosidian-notify:0.3.2 notify/scripts/separation-test.sh
 set -eu
 DIR=$(cd "$(dirname "$0")/.." && pwd)
 # The Go of the stage that builds the binary, for the harness.

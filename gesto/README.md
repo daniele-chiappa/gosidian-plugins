@@ -44,7 +44,7 @@ note changed meanwhile is a conflict: reload it, or save over it.
 
 ```bash
 docker run -d --name gosidian-gesto --read-only --tmpfs /tmp \
-  -e GOSIDIAN_PLUGIN_TOKEN=… gosidian-gesto:0.1.1
+  -e GOSIDIAN_PLUGIN_TOKEN=… gosidian-gesto:0.1.2
 ```
 
 | Variable | Default | |
@@ -69,7 +69,7 @@ write exercises (gosidian's `docs/plugins.md`).
 # in gesto's repository: the CLI, the web package, the image gesto:<version>
 tools/image-build.sh
 # here
-docker build --build-arg GESTO_IMAGE=gesto:0.1.0 --build-arg VERSION=0.1.1 -t gosidian-gesto:0.1.1 .
+docker build --build-arg GESTO_IMAGE=gesto:0.1.0 --build-arg VERSION=0.1.2 -t gosidian-gesto:0.1.2 .
 ```
 
 ## Tests
