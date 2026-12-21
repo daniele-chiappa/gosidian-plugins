@@ -66,7 +66,8 @@ claude -p --output-format stream-json --verbose
   --permission-mode dontAsk --permission-prompts none --restricted
   --setting-sources "" --settings '{"disableAllHooks":true}'
   --strict-mcp-config --mcp-config '{"mcpServers":{}}'   # or gosidian's, below
-  --disable-slash-commands --no-session-persistence
+  --disable-slash-commands --no-session-persistence   # or, with session, below:
+                           # --session-id <id> or --resume <id>, --system-prompt-snapshot off
   --append-system-prompt-file <step>/system.md [--json-schema <schema>]
 ```
 
@@ -154,6 +155,15 @@ of its reach:
   LAN…), the repositories' hosts, the npm registry and gosidian: the
   manifest's `permissions.network` lists them. With Bash or WebFetch
   allowed, the container's network should reach nothing else.
+- **The kept sessions are root's.** A step with `session` leaves its
+  transcript (what the agent read, did and answered) in
+  `/var/lib/gosidian-claude/sessions/`, which only root reads, for a
+  later step to resume; the server writes it into the step's home and
+  reads it back as the slot's user, so it reaches no other file. A session
+  is the project's that made it: a step of another project, or on another
+  endpoint, never resumes it. It goes `keep_days` after its last step.
+  What the agent writes in its own session (its Bash could) it finds when
+  the session is resumed, and only then.
 - **gosidian's MCP token stays in the step.** It is in Claude Code's
   environment, which only the slot's user and root read, never in its
   arguments; the output names the level and the endpoint, never the
@@ -166,13 +176,14 @@ Code that tries: the user it runs as, the environment of root's processes,
 the token in any process, a link to `/etc/passwd`, a process left behind;
 on a repository, the deploy key, a hook and the configuration of the git
 folder, a commit and a push of its own, moving `repo/`, a hard link to a
-file only root reads, the MCP token in a command line; and a hard link
-the server must refuse to commit.
+file only root reads, the MCP token in a command line; a hard link the
+server must refuse to commit; and the folder of the kept sessions, while
+a session is kept and resumed.
 
 ```yaml
 services:
   claude:
-    image: ghcr.io/daniele-chiappa/gosidian-claude:0.4.8
+    image: ghcr.io/daniele-chiappa/gosidian-claude:0.5.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${CLAUDE_PLUGIN_TOKEN:?}
@@ -409,6 +420,18 @@ tools. A call that asks for `mcp` and carries no token fails: gosidian is
 too old for it, or the manifest was not accepted with its
 `permissions.mcp`.
 
+### Sessions
+
+`sessions` says how long a session no step used is kept (`keep_days`, 7
+by default; 0 keeps none, and the node has no `session`) and how big its
+transcript may grow (`max_mb`, 20 by default: a bigger one is not kept,
+and the next step starts a new session). A transcript grows by a few
+tens of KB a step.
+
+```yaml
+sessions: {keep_days: 7, max_mb: 20}
+```
+
 ### The old form, deprecated names
 
 A preset of 0.1 works as it is: `credentials` (one of `oauth_token_file`,
@@ -448,6 +471,20 @@ agent, and a few of its own.
 | `schema` | | a JSON Schema the answer must follow (`--json-schema`) |
 | `repo` | | a repository of the preset (only with `repos`): `name`, `base` (the preset's), `branch` (`<prefix><run>-<step>`), `resume` (continue `branch`, which an earlier step pushed), `push` (true), `pr` (`true`, or `title` and `body`; a repository with `pr` in the preset) |
 | `mcp` | `none` | `read` or `write`, the preset's levels (only with `mcp`): gosidian's MCP for the step |
+| `session` | | keep the step's session, to resume it later: `new`, or the `id` of one an earlier step of the project kept (`session.id` of its output). Only while the preset keeps sessions ([below](#sessions)) |
+
+With `session`, Claude Code keeps the step's session (`--session-id`),
+and a step given an id resumes it (`--resume`): the agent goes on from
+what it read, did and answered before, its system prompt the step's own
+(`--system-prompt-snapshot off`, on a version that has it). The server
+keeps the transcript of a step that succeeded, tied to the project and
+the endpoint; a step of the same session waits for the one running. A
+session the plugin no longer has (older than `keep_days`, another
+project's, another endpoint's) starts a new one, and `session.note` says
+why. Claude Code counts a resumed session whole, its tokens and its cost
+so far: the output counts the step's, the tokens the proxy saw and the
+difference of the cost. gosidian's discussions resume the session of a
+role's last answer ([discussions](https://github.com/daniele-chiappa/gosidian/blob/main/docs/discussions.md)).
 
 With `repo`, the system prompt says where the repository is: in `repo/`,
 on the step's branch, which the agent must not commit, push or change;
@@ -485,6 +522,10 @@ Output:
 - `mcp`, with `mcp`: `level`, `url` and `status` (gosidian's server as
   Claude Code found it at the start: `connected`, `failed`…); never the
   token;
+- `session`, with `session`: `id` (the one to pass to a later step),
+  `resumed` (the step resumed the session it was given), `kept` (a later
+  step may resume it: not when its transcript is over `max_mb`), `note`
+  (why not, or why a new one started);
 - the plugin's own: `effort` (`requested` and `applied`, the effort of the
   requests the proxy saw; a model without effort levels gets none, and
   `note` says so), `subtype` (`success`), `allowed_tools` (the tools
@@ -698,7 +739,7 @@ meanwhile waits for an install in progress, and fails with its reason.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.4.8 --build-context kit=agent-kit -t gosidian-claude:0.4.8 claude/
+docker build --build-arg VERSION=0.5.0 --build-context kit=agent-kit -t gosidian-claude:0.5.0 claude/
 claude/scripts/test.sh               # types and tests, in the image's Node
 claude/scripts/separation-test.sh    # the image as in production: users, secrets, links, leftovers
 TOKEN_FILE=… claude/scripts/smoke-test.sh   # the real Claude Code and API: install, probe, run, version, usage

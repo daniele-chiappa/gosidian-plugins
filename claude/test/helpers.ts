@@ -14,7 +14,8 @@ import { aliasesOf, isAnthropic, parsePreset, type Preset } from "../src/preset.
 import { AnthropicProxy, upstreamsOf } from "../src/proxy.ts";
 import { ClaudeProber, type Env } from "../src/run.ts";
 import { Subscription } from "../src/subscription.ts";
-import { Versions, type Installer, type Registry } from "../src/versions.ts";
+import { helpFlags, Versions, type Installer, type Registry } from "../src/versions.ts";
+import { Sessions } from "../src/sessions.ts";
 import { effortLevels } from "../src/npm.ts";
 import { Slots } from "../src/server.ts";
 
@@ -87,14 +88,14 @@ export function keysOf(p: Preset): Record<string, string> {
 export class FakeInstaller implements Installer {
   installs: string[] = [];
   fail = new Set<string>();
-  async install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[] }> {
+  async install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[]; flags: string[] }> {
     this.installs.push(version);
     if (this.fail.has(version)) throw new Error("npm install failed (1): 404 Not Found");
     fs.mkdirSync(dir, { recursive: true });
     const bin = "claude";
     fs.writeFileSync(path.join(dir, bin), `#!/bin/sh\nexec ${process.execPath} ${FAKE_CLAUDE} --fake-version ${version} "$@"\n`, { mode: 0o755 });
     const help = spawnSync(path.join(dir, bin), ["--help"], { encoding: "utf8" }).stdout;
-    return { bin, effort_levels: effortLevels(help) };
+    return { bin, effort_levels: effortLevels(help), flags: helpFlags(help) };
   }
 }
 
@@ -144,6 +145,7 @@ export async function testEnv(p: Preset, o: { install?: boolean } = {}): Promise
     log,
   });
   env.subscription = sub;
+  if (p.sessions.keep_days > 0) env.sessions = new Sessions({ dir: path.join(versionsDir, "sessions"), keepDays: p.sessions.keep_days, maxBytes: p.sessions.max_bytes, log });
   if (o.install !== false) {
     await env.versions.ensure();
     await env.versions.probing;

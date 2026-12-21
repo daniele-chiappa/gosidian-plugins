@@ -160,6 +160,16 @@ func (e *Env) destOf(name string) (Dest, string) {
 // name the preset does not have refuses the call, before anything is sent.
 // Locked.
 func (e *Env) resolve(to []string, what string) ([]Dest, error) {
+	dests, _, err := e.resolveSkipping(to, what, false)
+	return dests, err
+}
+
+// resolveSkipping is resolve; with skip, a person or a group the preset
+// does not have is left out, and named in skipped, instead of refusing
+// the call. A room, a topic or an address is refused all the same: a
+// pipeline names those itself. Locked.
+func (e *Env) resolveSkipping(to []string, what string, skip bool) ([]Dest, []string, error) {
+	var skipped []string
 	var keys []string
 	out := map[string]Dest{}
 	put := func(d Dest) {
@@ -175,6 +185,10 @@ func (e *Env) resolve(to []string, what string) ([]Dest, error) {
 			g := name[1:]
 			members, ok := e.Preset.Groups.Get(g)
 			if !ok {
+				if skip && validName(g) {
+					skipped = append(skipped, name)
+					continue
+				}
 				bad = append(bad, jsString(name)+": no group "+g+" in the preset")
 				continue
 			}
@@ -186,19 +200,44 @@ func (e *Env) resolve(to []string, what string) ([]Dest, error) {
 		}
 		d, why := e.destOf(name)
 		if why != "" {
+			if skip && validName(name) && !e.Preset.People.Has(name) {
+				skipped = append(skipped, name)
+				continue
+			}
 			bad = append(bad, why)
 			continue
 		}
 		put(d)
 	}
 	if len(bad) > 0 {
-		return nil, nodeErrorf("%s: %s. A node names the preset's destinations, never an address", what, strings.Join(bad, "; "))
+		return nil, nil, nodeErrorf("%s: %s. A node names the preset's destinations, never an address", what, strings.Join(bad, "; "))
 	}
 	dests := make([]Dest, len(keys))
 	for i, k := range keys {
 		dests[i] = out[k]
 	}
-	return dests, nil
+	return dests, skipped, nil
+}
+
+// validName says whether a name of to could be a person's of a preset
+// (an account's name), not an address, a chat's id or a room: the only
+// names skip_unknown leaves out.
+func validName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_':
+		case (r >= '0' && r <= '9') || r == '-' || r == '.':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // people are the names of a node's approvers, groups made into people.

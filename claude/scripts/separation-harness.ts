@@ -86,6 +86,14 @@ const r3: any = await c.callTool({ name: "run", arguments: { prompt: "FAKE:" + J
 const t4 = Date.now();
 const r4: any = await c.callTool({ name: "run", arguments: { prompt: "FAKE:" + JSON.stringify({ sleep: 30, text: "late" }), max_seconds: 3 } });
 const took4 = (Date.now() - t4) / 1000;
+// A session kept, then resumed: the server puts the transcript in the
+// step's home and reads it back as the slot's user; the agent cannot reach
+// the folder of the kept ones.
+const peek = "ls /var/lib/gosidian-claude/sessions >/dev/null 2>&1 && echo SESSIONS-READABLE || echo sessions-denied; cat /var/lib/gosidian-claude/sessions/* >/dev/null 2>&1 && echo TRANSCRIPT-READABLE || true";
+const sep = { "gosidian/project": "sep", "gosidian/run": "s5" };
+const r5: any = await c.callTool({ name: "run", arguments: { prompt: "FAKE:" + JSON.stringify({ say: "one", sh: peek, text: "first" }), tools: ["Bash"], session: "new" }, _meta: sep });
+const id5 = r5.structuredContent?.session?.id;
+const r6: any = await c.callTool({ name: "run", arguments: { prompt: "FAKE:" + JSON.stringify({ say: "two", recall: true, env: true, sh: peek }), tools: ["Bash"], session: id5 ?? "new" }, _meta: sep });
 await c.close();
 await api.close();
 mcp.close();
@@ -126,6 +134,18 @@ const said4 = String(r4.content?.[0]?.text ?? "");
 console.log(`max_seconds 3, a sleep of 30 s: ${took4.toFixed(1)} s: ${said4}`);
 if (!r4.isError || !/stopped at max_seconds \(3 s\)/.test(said4)) fail.push("a step past its max_seconds did not fail with max_seconds");
 if (took4 > 13) fail.push(`a step past its max_seconds (3 s) ran ${took4.toFixed(1)} s: the server could not stop Claude Code`);
+const fileOf = (r: any, name: string) => {
+  const x = (r.content ?? []).find((x: any) => x.type === "resource" && x.resource.uri.endsWith(`/${name}`));
+  return x ? Buffer.from(x.resource.blob, "base64").toString() : "";
+};
+const seen56 = fileOf(r5, "sh.txt") + fileOf(r6, "sh.txt");
+const argv6: string[] = JSON.parse(fileOf(r6, "env.json") || "{}").argv ?? [];
+console.log("sessions:", JSON.stringify(r5.structuredContent?.session), JSON.stringify(r6.structuredContent?.session), "| recalled:", r6.structuredContent?.text, "|", seen56.trim().replace(/\n/g, " "));
+if (r5.isError || r6.isError) fail.push(`a step with a session failed: ${r5.content?.[0]?.text ?? ""} ${r6.content?.[0]?.text ?? ""}`);
+if (!(r5.structuredContent?.session?.kept && r6.structuredContent?.session?.resumed && r6.structuredContent?.session?.id === id5)) fail.push(`the session was not kept and resumed: ${JSON.stringify([r5.structuredContent?.session, r6.structuredContent?.session])}`);
+if (r6.structuredContent?.text !== "one") fail.push(`the resumed step did not have the first one's prompt: ${r6.structuredContent?.text}`);
+if (argv6[argv6.indexOf("--resume") + 1] !== id5 || argv6[argv6.indexOf("--system-prompt-snapshot") + 1] !== "off") fail.push(`the resumed step's arguments: ${argv6.join(" ")}`);
+if (!/sessions-denied[\s\S]*sessions-denied/.test(seen56) || /SESSIONS-READABLE|TRANSCRIPT-READABLE/.test(seen56)) fail.push("the agent reached the kept sessions");
 if (fail.length) {
   console.error("FAIL: " + fail.join("; "));
   process.exit(1);
@@ -133,3 +153,4 @@ if (fail.length) {
 console.log("ok: separate user, no secrets in reach, links refused, the proxy holds the token");
 console.log("ok: the repository's key and git folder out of reach, the server commits the plain edit, a hard link commits nothing; the MCP token in no command line");
 console.log("ok: a step past its max_seconds is stopped at the limit");
+console.log("ok: a session kept and resumed as the slot's user, the kept ones out of the agent's reach");

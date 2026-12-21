@@ -101,6 +101,9 @@ export interface Preset {
   repos: Repo[];
   // mcp are the levels of gosidian's MCP a step may ask for: read, write.
   mcp: MCPLevel[];
+  // sessions: how long a session no step used is kept, and how big its
+  // transcript may grow (with.session); keep_days 0: no sessions.
+  sessions: { keep_days: number; max_bytes: number };
 }
 
 const limitsSchema = {
@@ -232,8 +235,20 @@ const presetSchema = {
     system: { type: "string" },
     repos: reposSchema,
     mcp: { type: "array", items: { enum: MCP_LEVELS.filter((l) => l !== "none") }, uniqueItems: true },
+    sessions: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        keep_days: { type: "integer", minimum: 0, maximum: 365 },
+        max_mb: { type: "integer", minimum: 1, maximum: 200 },
+      },
+    },
   },
 };
+
+// A session no step used for a week goes; a transcript grows by some tens
+// of KB a step.
+const SESSIONS = { keep_days: 7, max_mb: 20 };
 
 // max_tokens counts the cache reads too: an agent that reads long notes for
 // 40 turns spends a few millions; max_cost stays the step's real bound.
@@ -396,6 +411,7 @@ export function parsePreset(text: string, file = "preset"): Preset {
     system: raw.system ?? "",
     repos: parseRepos(raw.repos, file),
     mcp: raw.mcp ?? [],
+    sessions: { keep_days: raw.sessions?.keep_days ?? SESSIONS.keep_days, max_bytes: (raw.sessions?.max_mb ?? SESSIONS.max_mb) << 20 },
   };
 }
 
@@ -475,6 +491,15 @@ export function runSchema(p: Preset): Record<string, unknown> {
       schema: { type: "object", description: "A JSON Schema the answer must follow (--json-schema; implies json)" },
       ...(p.repos.length ? { repo: repoSettingSchema(p.repos) } : {}),
       ...(p.mcp.length ? { mcp: { enum: ["none", ...p.mcp], default: "none", description: "gosidian's MCP for the step, with a token of the run's project that lasts the call: read, or write (reads too)" } } : {}),
+      ...(p.sessions.keep_days > 0
+        ? {
+            session: {
+              type: "string",
+              pattern: "^(new|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+              description: `Keep the step's session, to resume it in a later step: new, or the id of a session an earlier step of the project kept (output session.id), which the step resumes (--resume); a session that is not there any more starts a new one. Kept ${p.sessions.keep_days} days from its last step`,
+            },
+          }
+        : {}),
     },
   };
 }
@@ -567,18 +592,29 @@ const repoOut = {
   },
 };
 
+const sessionOut = {
+  type: "object",
+  description: "The step's session (with.session): its id, which a later step passes to resume it; whether the step resumed the session it was given; whether its transcript is kept; why not, or why a new one started",
+  properties: { id: { type: "string" }, resumed: { type: "boolean" }, kept: { type: "boolean" }, note: { type: "string" } },
+};
+
 const mcpOut = {
   type: "object",
   description: "gosidian's MCP the step had: the level, the endpoint, and its state when Claude Code started (connected, failed…)",
   properties: { level: { enum: ["read", "write"] }, url: { type: "string" }, status: { type: "string" } },
 };
 
-// runOutputOf is the run node's output schema: repo and mcp only for a
-// preset that has them.
+// runOutputOf is the run node's output schema: repo, mcp and session only
+// for a preset that has them.
 export function runOutputOf(p: Preset): Record<string, unknown> {
   return {
     ...runOutput,
-    properties: { ...runOutput.properties, ...(p.repos.length ? { repo: repoOut } : {}), ...(p.mcp.length ? { mcp: mcpOut } : {}) },
+    properties: {
+      ...runOutput.properties,
+      ...(p.repos.length ? { repo: repoOut } : {}),
+      ...(p.mcp.length ? { mcp: mcpOut } : {}),
+      ...(p.sessions.keep_days > 0 ? { session: sessionOut } : {}),
+    },
   };
 }
 

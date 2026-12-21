@@ -4,6 +4,21 @@ The changes of the `notify` plugin, newest first. A tag `notify/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-notify:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.4.0] — 2026-12-19
+
+`send` may leave out the people it does not know, for the people a
+gosidian discussion mentions. The manifest changes: `send` takes
+`skip_unknown` and gives `skipped`, and its SHA is another, to accept.
+
+### Added
+- **`skip_unknown`** on `send`: a person or a group of `to` that the
+  preset does not have is left out, and named in the output's `skipped`,
+  instead of refusing the call; with all of them left out nothing goes,
+  and the node does not fail. A room, a topic or an address is refused
+  all the same. For a `to` the pipeline does not choose: gosidian's
+  discussions (`on: discussion`, event `mention`) tell the accounts a
+  message mentions, which the preset names only when they have channels.
+
 ## [0.3.2] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

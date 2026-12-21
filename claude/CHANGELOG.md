@@ -6,6 +6,31 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-19
+
+A step may keep Claude Code's session and a later one resume it, with
+what the agent read, did and answered before: gosidian's discussions
+resume, for each role, the session of its last answer. The manifest
+changes: the run node takes `session` and gives it back, and its SHA is
+another, to accept.
+
+### Added
+- **Sessions**: `with.session` is `new` or the `id` an earlier step gave
+  back (`session.id`), which the step resumes (`--resume`); the output's
+  `session` says `id`, `resumed`, `kept` and why not. The server keeps the
+  transcript of a step that succeeded in `/var/lib/gosidian-claude/sessions/`,
+  which only root reads, tied to the gosidian project and the endpoint,
+  written into the step's home and read back as the slot's user; one step
+  of a session at a time. The preset's `sessions` keeps them `keep_days`
+  from their last step (7) up to `max_mb` (20); `keep_days: 0` keeps none.
+- A resumed step renders its system prompt afresh
+  (`--system-prompt-snapshot off`, on a version whose `--help` names it):
+  the one the session recorded names an earlier step's folder.
+- A resumed step's tokens and cost are its own: Claude Code's result
+  counts a resumed session whole (checked on 2.1.353), so the output takes
+  the tokens the proxy saw for the step, and the cost less the session's
+  at its last step kept. `--max-budget-usd` stays the step's.
+
 ## [0.4.8] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

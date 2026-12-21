@@ -404,3 +404,79 @@ test("gosidian's MCP: its server in --mcp-config, the token only in Claude Code'
     await mcp.close();
   }
 });
+
+test("a session: a new one kept, a later step resumes it with what came before, as the output says", async () => {
+  await withStep(async ({ env }) => {
+    const meta = { "gosidian/project": "team", "gosidian/run": "r-1" };
+    const first: any = (await runStep(env, { prompt: fake({ say: "one", env: true }), session: "new" }, undefined, never, 0, meta)).output;
+    assert.match(first.session.id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(first.session, { id: first.session.id, resumed: false, kept: true });
+    const id = first.session.id;
+    assert.equal(env.sessions!.meta(id)!.project, "team");
+    assert.equal(env.sessions!.meta(id)!.steps, 1);
+    const second: any = (await runStep(env, { prompt: fake({ say: "two", recall: true }), session: id }, undefined, never, 0, meta)).output;
+    assert.equal(second.text, "one", "the agent had the first step's prompt");
+    assert.deepEqual(second.session, { id, resumed: true, kept: true });
+    // Claude Code counts the whole session: the step's own are the proxy's
+    // tokens and the difference of the cost.
+    assert.equal(second.cost, 0.0123);
+    assert.deepEqual(second.usage, { input: 100, output: 5, cache_read: 1000, cache_write: 50, total_tokens: 1155 });
+    assert.equal(env.sessions!.meta(id)!.cost, 0.0246, "the session's cost so far, as Claude Code said it");
+    const third: any = (await runStep(env, { prompt: fake({ say: "three", recall: true, env: true }), session: id }, undefined, never, 0, meta));
+    assert.equal(third.output.text, "one,two");
+    assert.equal(third.output.cost, 0.0123);
+    assert.equal(env.sessions!.meta(id)!.steps, 3);
+    const seen = JSON.parse(third.files.find((f: any) => f.name === "env.json").data.toString());
+    assert.equal(seen.argv[seen.argv.indexOf("--resume") + 1], id);
+    assert.equal(seen.argv[seen.argv.indexOf("--system-prompt-snapshot") + 1], "off", "the system prompt of this step, not the session's first");
+    assert.ok(!seen.argv.includes("--no-session-persistence"));
+    assert.ok(!seen.argv.includes("--session-id"));
+    // Without session, nothing kept, as before.
+    const none: any = (await runStep(env, { prompt: fake({ env: true }) }, undefined, never, 0, meta));
+    assert.equal(none.output.session, undefined);
+    const argv = JSON.parse(none.files.find((f: any) => f.name === "env.json").data.toString()).argv;
+    assert.ok(argv.includes("--no-session-persistence"));
+  });
+});
+
+test("a session: another project, an unknown id or an old one start a new session, and say why", async () => {
+  await withStep(async ({ env }) => {
+    const a = { "gosidian/project": "a" };
+    const id = ((await runStep(env, { prompt: fake({ say: "secret" }), session: "new" }, undefined, never, 0, a)).output as any).session.id;
+    const other: any = (await runStep(env, { prompt: fake({ say: "x", recall: true }), session: id }, undefined, never, 0, { "gosidian/project": "b" })).output;
+    assert.equal(other.text, "(nothing)", "another project's session is not resumed");
+    assert.notEqual(other.session.id, id);
+    assert.equal(other.session.resumed, false);
+    assert.match(other.session.note, /no session .* of this project.*started a new session/);
+    const unknown: any = (await runStep(env, { prompt: fake({}), session: "00000000-0000-4000-8000-000000000000" }, undefined, never, 0, a)).output;
+    assert.equal(unknown.session.resumed, false);
+    assert.equal(unknown.session.kept, true);
+    // Unused for longer than keep_days: gone.
+    assert.equal(env.sessions!.prune(Date.now() + 8 * 86_400_000), 3);
+    const old: any = (await runStep(env, { prompt: fake({ recall: true }), session: id }, undefined, never, 0, a)).output;
+    assert.equal(old.text, "(nothing)");
+    assert.equal(old.session.resumed, false);
+    await assert.rejects(runStep(env, { prompt: "x", session: "../../etc/passwd" }, undefined, never, 0, a), /session.*must match pattern/);
+  });
+});
+
+test("a session: a step that fails keeps the transcript of the one before; one over max_mb is not kept", async () => {
+  await withStep(async ({ env }) => {
+    const id = ((await runStep(env, { prompt: fake({ say: "one" }), session: "new" }, undefined, never)).output as any).session.id;
+    await assert.rejects(runStep(env, { prompt: fake({ say: "lost", subtype: "error_max_turns" }), session: id }, undefined, never), /max_turns/);
+    const after: any = (await runStep(env, { prompt: fake({ say: "two", recall: true }), session: id }, undefined, never)).output;
+    assert.equal(after.text, "one", "the failed step's prompt is not in the session");
+    const big: any = (await runStep(env, { prompt: fake({ say: "big", bloat: 1_100_000 }), session: id }, undefined, never)).output;
+    assert.equal(big.session.kept, false);
+    assert.match(big.session.note, /over sessions\.max_mb \(1 MB\)/);
+    const next: any = (await runStep(env, { prompt: fake({ recall: true }), session: id }, undefined, never)).output;
+    assert.equal(next.text, "one,two", "the session as the last step that kept it left it");
+  }, { extra: "sessions: {max_mb: 1}" });
+});
+
+test("a session: none when the preset keeps none", async () => {
+  await withStep(async ({ env }) => {
+    assert.equal(env.sessions, undefined);
+    await assert.rejects(runStep(env, { prompt: "x", session: "new" }, undefined, never), /must NOT have additional properties/);
+  }, { extra: "sessions: {keep_days: 0}" });
+});

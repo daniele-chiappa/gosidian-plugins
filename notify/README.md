@@ -91,11 +91,13 @@ nodes:
 | `channels` | all | only these of each destination's channels: `telegram`, `ntfy`, `email` |
 | `image` | | one image of the project, a vault path (an attachment: `{{ check.files.0.path }}`), which gosidian hands by reference: PNG, JPEG, WebP or GIF by its first bytes, at most `limits.image` (8 MiB). See [An image](#an-image) |
 | `require` | `any` | `any`: the node fails only when nothing went (every channel failed); `all`: when a channel failed |
+| `skip_unknown` | `false` | a person or a group of `to` that the preset does not have is left out, and named in `skipped`, instead of refusing the call: for a `to` the pipeline does not choose, as the people a gosidian discussion mentions (`{{ trigger.tell }}`). A room, a topic or an address is refused all the same |
 
 Output: `id`; `ok`, nothing failed; `sent`, one entry per destination and
 channel, `{to, channel, status, error}`, `status` being `sent`, `held`
 (quiet hours), `grouped` (its key's window) or `failed` (with the error);
-`counts` of each status. A destination with none of the node's channels is
+`counts` of each status; with `skip_unknown`, `skipped`, the names left
+out (all of them left out: nothing goes, and the node does not fail). A destination with none of the node's channels is
 one entry with `channel: null`, failed. A group is its people, each once.
 With an image, a `sent` or `held` entry says what became of it: `image` is
 `sent` (with the message), `dropped` (the message went, or will, without
@@ -456,7 +458,7 @@ show`, then `gosidian plugin accept`).
 ```yaml
 services:
   notify:
-    image: ghcr.io/daniele-chiappa/gosidian-notify:0.3.2
+    image: ghcr.io/daniele-chiappa/gosidian-notify:0.4.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${NOTIFY_TOKEN:?}
@@ -516,7 +518,7 @@ The plugin is Go (1.27): one binary, `github.com/mark3labs/mcp-go` for MCP,
 normalization; mail, HTTP and TLS are the standard library's.
 
 ```bash
-docker build --build-arg VERSION=0.3.2 -t gosidian-notify:0.3.2 notify/
+docker build --build-arg VERSION=0.4.0 -t gosidian-notify:0.4.0 notify/
 notify/scripts/test.sh              # go vet, gofmt and go test -race in the image's Go, beside a real ntfy and a Mailpit
 notify/scripts/separation-test.sh   # the image as in production, on a network with no way out
 ```

@@ -20,6 +20,7 @@ import { killUser, signalGroup } from "./kit/signal.ts";
 import type { AnthropicProxy, Tokens } from "./proxy.ts";
 import type { Info, Subscription } from "./subscription.ts";
 import type { Prober, Versions } from "./versions.ts";
+import { getTranscript, putTranscript, type Sessions } from "./sessions.ts";
 
 export { StepError };
 
@@ -32,6 +33,9 @@ export interface Env {
   proxy: AnthropicProxy;
   versions: Versions;
   subscription: Subscription;
+  // sessions keeps the transcripts of the steps that ask (with.session);
+  // none when the preset keeps no sessions.
+  sessions?: Sessions;
   runsDir: string;
   // agentUid/agentGid run Claude Code as another user, when the server is
   // root: it then reads neither the credential nor the server's
@@ -65,6 +69,8 @@ export interface Settings {
   // repo is a repository of the preset to work on.
   repo?: RepoRequest;
   mcp?: MCPLevel;
+  // session: new, or the id of a session to resume.
+  session?: string;
 }
 
 // Target is the model a step runs on, and whether its endpoint is a
@@ -178,8 +184,11 @@ export function mcpConfig(m?: { url: string }): string {
 // prices: Claude Code knows no price of the endpoint's models. With
 // gosidian's MCP its one server is gosidian's, whose tools are all approved
 // (mcp__gosidian__*: --tools leaves MCP tools alone, and --restricted keeps
-// them).
-export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { url: string }): string[] {
+// them). A step that keeps its session names it (--session-id) or resumes
+// it (--resume), and has its system prompt rendered afresh, not the one the
+// session recorded at its start, which names an earlier step's folder
+// (--system-prompt-snapshot off, on a version that has it).
+export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { url: string }, session?: SessionArgs): string[] {
   const tools = s.tools.join(",");
   const allowed = [...s.tools, ...(mcp ? [`mcp__${MCP_SERVER}__*`] : [])].join(",");
   return [
@@ -198,10 +207,20 @@ export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { ur
     "--settings", JSON.stringify({ disableAllHooks: true }),
     "--strict-mcp-config", "--mcp-config", mcpConfig(mcp),
     "--disable-slash-commands",
-    "--no-session-persistence",
+    ...(session
+      ? [session.resume ? "--resume" : "--session-id", session.id, ...(session.snapshotOff ? ["--system-prompt-snapshot", "off"] : [])]
+      : ["--no-session-persistence"]),
     s.system_mode === "replace" ? "--system-prompt-file" : "--append-system-prompt-file", systemFile,
     ...(s.schema ? ["--json-schema", JSON.stringify(s.schema)] : []),
   ];
+}
+
+// SessionArgs is a step's session: its id, whether it resumes it, and
+// whether the version takes --system-prompt-snapshot.
+export interface SessionArgs {
+  id: string;
+  resume: boolean;
+  snapshotOff: boolean;
 }
 
 // buildEnv is Claude Code's whole environment: nothing of the server's. On
@@ -537,11 +556,29 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
     throw new StepError(short, undefined, { reason: "the subscription's quota", ...(until ? { until } : {}) });
   }
   const started = Date.now();
+  const sessions = s.session ? env.sessions : undefined;
+  if (s.session && !sessions) throw new StepError("with.session: the preset keeps no sessions (sessions.keep_days is 0)");
+  const project = origin(meta).project ?? "";
+  // The steps of one session, one at a time.
+  const locked = <T>(fn: () => Promise<T>): Promise<T> => (sessions && s.session !== "new" ? sessions.lock(s.session!, fn) : fn());
 
-  return env.versions.use(async (installed, bin) => {
+  return locked(() => env.versions.use(async (installed, bin) => {
     const effort = t.model.effort ? s.effort : undefined;
     if (effort && installed.effort_levels.length && !installed.effort_levels.includes(effort)) {
       throw new StepError(`Claude Code ${installed.version} takes no effort ${effort}: it takes ${installed.effort_levels.join(", ")}`);
+    }
+    // The session the step resumes, or the one it starts.
+    // A resumed session's result counts the whole session: its tokens and
+    // its cost so far (Claude Code 2.1.353). The step's tokens are the
+    // proxy's, and its cost the difference from the session's at its last
+    // step kept; --max-budget-usd stays the step's own.
+    let session: (SessionArgs & { data?: Buffer; note?: string; costBefore: number }) | undefined;
+    if (sessions) {
+      const snapshotOff = (installed.flags ?? []).includes("--system-prompt-snapshot");
+      const got = s.session !== "new" ? sessions.take(s.session!, project, endpoint.name) : undefined;
+      session = got && "data" in got
+        ? { id: s.session!, resume: true, snapshotOff, data: got.data, costBefore: got.meta.cost ?? 0 }
+        : { id: crypto.randomUUID(), resume: false, snapshotOff, costBefore: 0, ...(got ? { note: got.reason } : {}) };
     }
     const dirs = makeDirs(env.runsDir);
     let used = 0;
@@ -570,9 +607,10 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
       const sysFile = path.join(dirs.root, "system.md");
       fs.writeFileSync(sysFile, systemPrompt(p, s, names, ws && { name: ws.repo.name, branch: ws.branch, base: ws.base, resume: ws.req.resume, resumed: ws.resumed }, mcp?.level));
       fs.chmodSync(sysFile, 0o644);
+      if (session?.data) putTranscript(dirs.home, dirs.work, session.id, session.data, userOf(env, slot));
       const run = await runClaude({
         bin,
-        args: buildArgs(s, t, sysFile, mcp),
+        args: buildArgs(s, t, sysFile, mcp, session),
         prompt: s.prompt,
         cwd: dirs.work,
         env: buildEnv(dirs.home, env.proxy.url, grant.key, t, mcp?.token),
@@ -594,6 +632,12 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
       }
       const o = run.state.outcome();
       if (!o) throw new StepError(`Claude Code ended without a result (exit ${run.exit}): ${run.stderr || "no message"}`, spent());
+      // What Claude Code said the session cost so far, kept with it.
+      const sessionCost = o.cost;
+      if (session?.resume) {
+        o.cost = Math.max(0, o.cost - session.costBefore);
+        o.usage = { ...tokens, total_tokens: used };
+      }
       if (o.subtype !== "success" || o.isError) {
         // The API's own limits (429, 529, a usage limit reached) end by
         // themselves; a stop at the step's max_turns or max_cost does not.
@@ -638,12 +682,29 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
       if (endpoint.auth === "oauth") out.subscription = subscriptionNow(env.subscription);
       const { files, skipped } = collect(dirs.out, env.maxOutFiles, env.maxOutBytes);
       if (skipped.length) out.skipped = skipped;
+      // Only a step that succeeded keeps its session.
+      if (session && sessions) out.session = keepSession(sessions, session, dirs, userOf(env, slot), project, endpoint.name, sessionCost);
       return { output: out, files };
     } finally {
       grant.revoke();
       removeStep(dirs, userOf(env, slot), env.log);
     }
-  });
+  }));
+}
+
+// keepSession reads the step's transcript back and keeps it: the output's
+// session.
+function keepSession(sessions: Sessions, session: SessionArgs & { note?: string }, dirs: Dirs, user: { uid: number; gid: number } | undefined, project: string, endpoint: string, cost: number): Record<string, unknown> {
+  const base = { id: session.id, resumed: session.resume };
+  const got = getTranscript(dirs.home, session.id, sessions.maxBytes, user);
+  if (!Buffer.isBuffer(got)) {
+    const why = got === "too_large"
+      ? `the session's transcript is over sessions.max_mb (${sessions.maxBytes >> 20} MB): it is not kept, and a later step starts a new session`
+      : "Claude Code kept no transcript of the step: a later step starts a new session";
+    return { ...base, kept: false, note: session.note ? `${session.note}; ${why}` : why };
+  }
+  sessions.save(session.id, got, project, endpoint, cost);
+  return { ...base, kept: true, ...(session.note ? { note: `${session.note}: the step started a new session` } : {}) };
 }
 
 // subscriptionNow is the subscription's limits after a step: those of the

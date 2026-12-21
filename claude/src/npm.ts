@@ -5,7 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { PACKAGE, type Installer, type Registry } from "./versions.ts";
+import os from "node:os";
+import { PACKAGE, helpFlags, type Installer, type Registry } from "./versions.ts";
 import { signalGroup } from "./kit/signal.ts";
 
 export const NPM_REGISTRY = "https://registry.npmjs.org";
@@ -121,7 +122,7 @@ export class NpmInstaller implements Installer {
     this.o = o;
   }
 
-  async install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[] }> {
+  async install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[]; flags: string[] }> {
     fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
     // npm's cache and home beside the install, on the volume: the package
     // is some hundred MB, more than a small /tmp in memory may hold.
@@ -151,7 +152,22 @@ export class NpmInstaller implements Installer {
         throw new Error(`the installed binary says ${JSON.stringify(v.stdout.trim().slice(0, 80))} (${v.code}), not ${version}: ${tail(v.stderr)}`);
       }
       const h = await exec(path.join(dir, bin), ["--help"], { env: check, cwd: tmp, user: this.o.checkUser, timeoutMs: 60_000, umask: "000" });
-      return { bin, effort_levels: effortLevels(h.stdout) };
+      return { bin, effort_levels: effortLevels(h.stdout), flags: helpFlags(h.stdout) };
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // help reads an installed binary's --help (as checkUser), for the flags
+  // of a version installed before they were written down.
+  async help(bin: string): Promise<string> {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claude-help-"));
+    try {
+      if (this.o.checkUser) fs.chmodSync(tmp, 0o777);
+      const env = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: tmp, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
+      const h = await exec(bin, ["--help"], { env, cwd: tmp, user: this.o.checkUser, timeoutMs: 60_000, umask: "000" });
+      if (h.code !== 0) throw new Error(`--help ended with ${h.code}: ${tail(h.stderr)}`);
+      return h.stdout;
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

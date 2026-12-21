@@ -13,7 +13,8 @@ import { check, extractJSON } from "../src/schema.ts";
 import { accessTools, aliasesOf, parsePreset, readSecret, readSecrets, runSchema, seconds } from "../src/preset.ts";
 import { buildArgs, buildEnv, commitMessage, effortOf, mcpConfig, mcpOf, priceOf, settingsOf, systemPrompt, targetOf } from "../src/run.ts";
 import { stepOf } from "../src/steps.ts";
-import { compareVersions, isVersion, RWLock } from "../src/versions.ts";
+import { compareVersions, helpFlags, isVersion, RWLock } from "../src/versions.ts";
+import { Sessions } from "../src/sessions.ts";
 import { effortLevels, findBinary } from "../src/npm.ts";
 import { fromEndpoint, fromHeaders, rateLimitHeaderNames, Subscription } from "../src/subscription.ts";
 import { safeName } from "../src/files.ts";
@@ -206,6 +207,9 @@ test("the run node's schema follows the preset", () => {
   assert.deepEqual(s.properties.system_mode, { enum: ["append", "replace"], default: "append", description: s.properties.system_mode.description });
   assert.deepEqual(s.properties.access.enum, ["read", "edit"], "the levels the preset can give: no Bash, no exec");
   for (const k of ["repo", "mcp"]) assert.equal(s.properties[k], undefined, k);
+  assert.equal(s.properties.session.type, "string", "sessions are kept by default");
+  assert.match(s.properties.session.description, /Kept 7 days/);
+  assert.equal((runSchema(preset("http://api.test", "sessions: {keep_days: 0}")) as any).properties.session, undefined);
   const all: any = runSchema(withTools("[Read, Grep, Glob, Write, Edit, Bash]"));
   assert.deepEqual(all.properties.access.enum, ["read", "edit", "exec"]);
   const none: any = runSchema(withTools("[WebFetch]"));
@@ -290,6 +294,58 @@ test("buildArgs: print mode, the limits, only the node's tools, nothing from dis
   assert.ok(!q.includes("--effort"));
   assert.ok(!q.includes("--max-budget-usd"));
   assert.throws(() => targetOf(two, "nope"), /no model nope/);
+  // A session: named or resumed, and the system prompt rendered afresh on a
+  // version that has the flag.
+  const sx = settingsOf(p, { prompt: "x" });
+  const fresh = buildArgs(sx, targetOf(p, "sonnet"), "/s", undefined, { id: "11111111-2222-4333-8444-555555555555", resume: false, snapshotOff: true });
+  assert.deepEqual(fresh.slice(fresh.indexOf("--disable-slash-commands") + 1, fresh.indexOf("--append-system-prompt-file")), ["--session-id", "11111111-2222-4333-8444-555555555555", "--system-prompt-snapshot", "off"]);
+  const resumed = buildArgs(sx, targetOf(p, "sonnet"), "/s", undefined, { id: "11111111-2222-4333-8444-555555555555", resume: true, snapshotOff: false });
+  assert.deepEqual(resumed.slice(resumed.indexOf("--disable-slash-commands") + 1, resumed.indexOf("--append-system-prompt-file")), ["--resume", "11111111-2222-4333-8444-555555555555"]);
+});
+
+test("helpFlags: the optional flags a version's --help names", () => {
+  assert.deepEqual(helpFlags("  --system-prompt-snapshot <on|off>     Record the system prompt"), ["--system-prompt-snapshot"]);
+  assert.deepEqual(helpFlags("  --system-prompt <prompt>  System prompt\n  --system-prompt-snapshotx"), []);
+});
+
+test("Sessions: tied to a project and an endpoint, kept keep_days from the last step, one step at a time", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-sessions-"));
+  try {
+    const ss = new Sessions({ dir: path.join(dir, "s"), keepDays: 7, maxBytes: 1 << 20, log: () => {} });
+    assert.equal(fs.statSync(path.join(dir, "s")).mode & 0o777, 0o700, "only root reads them");
+    const id = "11111111-2222-4333-8444-555555555555";
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    ss.save(id, Buffer.from("a\n"), "p", "anthropic", 0.01, t0);
+    assert.equal(fs.statSync(path.join(dir, "s", `${id}.jsonl`)).mode & 0o777, 0o600);
+    const got = ss.take(id, "p", "anthropic", t0 + 1000);
+    assert.ok("data" in got && got.data.toString() === "a\n");
+    assert.match((ss.take(id, "q", "anthropic", t0) as any).reason, /no session .* of this project/);
+    assert.match((ss.take(id, "p", "local", t0) as any).reason, /on the endpoint anthropic, not local/);
+    assert.match((ss.take("nope", "p", "anthropic", t0) as any).reason, /not a session's id/);
+    assert.throws(() => ss.save("../x", Buffer.from(""), "p", "anthropic"), /not a session's id/);
+    // A step six days later keeps it a week more.
+    ss.save(id, Buffer.from("a\nb\n"), "p", "anthropic", 0.03, t0 + 6 * 86_400_000);
+    assert.equal(ss.meta(id)!.steps, 2);
+    assert.equal(ss.meta(id)!.cost, 0.03);
+    assert.equal(ss.meta(id)!.created, new Date(t0).toISOString());
+    assert.equal(ss.prune(t0 + 12 * 86_400_000), 0);
+    assert.ok("reason" in ss.take(id, "p", "anthropic", t0 + 14 * 86_400_000), "older than keep_days");
+    fs.writeFileSync(path.join(dir, "s", "x.tmp"), "half");
+    fs.writeFileSync(path.join(dir, "s", "22222222-2222-4333-8444-555555555555.jsonl"), "no meta");
+    assert.equal(ss.prune(t0 + 14 * 86_400_000), 1);
+    assert.deepEqual(fs.readdirSync(path.join(dir, "s")), []);
+    // One step of a session at a time.
+    const order: string[] = [];
+    const slow = ss.lock(id, async () => {
+      await new Promise((ok) => setTimeout(ok, 50));
+      order.push("first");
+    });
+    const fast = ss.lock(id, async () => void order.push("second"));
+    await Promise.all([slow, fast]);
+    assert.deepEqual(order, ["first", "second"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("buildEnv is the whole environment of Claude Code", () => {

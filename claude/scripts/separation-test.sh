@@ -10,7 +10,8 @@
 # tries the key, the git folder, a commit and a push of its own, a hard link
 # to a file only root reads, the MCP token in a command line; then a hard
 # link the server must refuse to commit; then a step that sleeps past its
-# max_seconds, which the server must stop at the limit. The script fails if
+# max_seconds, which the server must stop at the limit; then a session kept
+# and resumed, whose kept transcripts the agent must not reach. The script fails if
 # any of it works, if the server's commit holds more than the agent's plain
 # edit, if the step past its max_seconds runs on, or if a step leaves its
 # folder or a process.

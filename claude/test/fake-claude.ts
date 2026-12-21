@@ -10,7 +10,13 @@
 // an effort all the same (high without --effort), as 2.1.304's do to a
 // model it does not know. The MCP servers of --mcp-config are connected as
 // Claude Code does, ${VAR} in their url and headers read from its
-// environment, and the init event says their state.
+// environment, and the init event says their state. A step that keeps its
+// session (--session-id, or --resume of one in any project's folder of
+// $HOME/.claude/projects, as 2.1.352 does) writes a line per prompt and
+// answer to it, with the scenario's say; recall answers with the says of
+// the session's earlier prompts, and bloat adds that many bytes. A resumed
+// session's result counts the whole session, as 2.1.353's does: its cost
+// and usage are those of every step so far.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -33,7 +39,10 @@ if (args.includes("--help")) {
 Options:
   --effort <level>                      Effort level for the current session
                                         (low, medium, high, xhigh, max)
-  --json-schema <schema>                JSON Schema for structured output`);
+  --json-schema <schema>                JSON Schema for structured output
+  -r, --resume [value]                  Resume a conversation by session ID or
+  --session-id <uuid>                   Use a specific session ID for the
+  --system-prompt-snapshot <on|off>     Record the system prompt once per`);
   process.exit(0);
 }
 
@@ -43,6 +52,26 @@ const opt = (name: string) => {
 };
 const prompt = fs.readFileSync(0, "utf8");
 const sc: any = prompt.startsWith("FAKE:") ? JSON.parse(prompt.slice(5)) : {};
+
+// The session: the file of the one --resume names, which must be there, or
+// a new one's in the working folder's.
+const projects = path.join(process.env.HOME ?? "", ".claude", "projects");
+let sessionFile: string | undefined;
+let earlier: string[] = [];
+if (opt("--resume")) {
+  const id = opt("--resume")!;
+  const dirs = fs.existsSync(projects) ? fs.readdirSync(projects) : [];
+  const dir = dirs.find((d) => fs.existsSync(path.join(projects, d, `${id}.jsonl`)));
+  if (!dir) {
+    process.stderr.write(`No conversation found with session ID: ${id}\n`);
+    process.exit(1);
+  }
+  sessionFile = path.join(projects, dir, `${id}.jsonl`);
+  earlier = fs.readFileSync(sessionFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === "user").map((e) => e.say ?? "");
+} else if (opt("--session-id")) {
+  sessionFile = path.join(projects, process.cwd().replace(/[^A-Za-z0-9]/g, "-"), `${opt("--session-id")}.jsonl`);
+}
+if (sc.recall) sc.text = earlier.join(",") || "(nothing)";
 const old = version.startsWith("1.");
 const alias = opt("--model") ?? "sonnet";
 const pinned = Boolean(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL);
@@ -93,14 +122,15 @@ if (sc.background && r.ok) {
   });
   await b.text();
 }
+const steps = 1 + earlier.length;
 const result = (o: Record<string, unknown>) => ({
   type: "result",
   subtype: "success",
   is_error: false,
   num_turns: sc.turns ?? 1,
   result: sc.text ?? "ok",
-  total_cost_usd: 0.0123,
-  usage: { input_tokens: 100, output_tokens: 5, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 },
+  total_cost_usd: Number((0.0123 * steps).toFixed(6)),
+  usage: { input_tokens: 100 * steps, output_tokens: 5 * steps, cache_read_input_tokens: 1000 * steps, cache_creation_input_tokens: 50 * steps },
   modelUsage: { [model]: { inputTokens: 100, outputTokens: 5, cacheReadInputTokens: 1000, cacheCreationInputTokens: 50, costUSD: 0.0123 } },
   permission_denials: sc.denials ?? [],
   terminal_reason: "completed",
@@ -149,6 +179,10 @@ out({ type: "assistant", message: { id: "msg_1", type: "message", role: "assista
 if (sc.noresult) {
   process.stderr.write("Error: something went wrong\n");
   process.exit(1);
+}
+if (sessionFile) {
+  fs.mkdirSync(path.dirname(sessionFile), { recursive: true, mode: 0o700 });
+  fs.appendFileSync(sessionFile, JSON.stringify({ type: "user", say: sc.say ?? "", cwd: process.cwd() }) + "\n" + JSON.stringify({ type: "assistant", text: sc.text ?? "ok", pad: "x".repeat(sc.bloat ?? 0) }) + "\n", { mode: 0o600 });
 }
 const schema = opt("--json-schema");
 out(result({

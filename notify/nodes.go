@@ -143,6 +143,7 @@ func textRequired() []any {
 func inputSchemas(p *Preset) *Obj {
 	sendProps := NewObj(commonSchema(p)...)
 	sendProps.Set("key", NewObj("type", "string", "minLength", 1.0, "maxLength", 200.0, "description", "The same key to the same destination within "+formatDuration(p.Limits.GroupWindow)+" does not go again: it is counted, and the count goes at the window's end"))
+	sendProps.Set("skip_unknown", NewObj("type", "boolean", "default", false, "description", "A person or a group of to that the preset does not have is left out, and named in skipped, instead of refusing the call: for a to the pipeline does not choose, as the people a discussion mentions. A room or an address is refused all the same"))
 	askProps := NewObj(commonSchema(p)...)
 	askProps.Set("choices", NewObj("type", "array", "minItems", 2.0, "maxItems", 4.0, "uniqueItems", true, "items", NewObj("type", "string", "minLength", 1.0, "maxLength", 40.0), "description", "2 to 4 choices, the first the positive one"))
 	askProps.Set("resume_url", NewObj("type", "string", "minLength", 1.0, "maxLength", 2048.0, "description", "{{ run.resume_url }}: the first answer is POSTed there, {choice, choices: {<choice>: true|false}, by, channel, at}; a wait.call node waits for it"))
@@ -186,8 +187,10 @@ func outputSchemas() *Obj {
 	askProps.Set("expires_at", NewObj("type", "string"))
 	askProps.Set("approvers", NewObj("type", "array", "items", NewObj("type", "string")))
 	askProps.Set("can_answer", NewObj("type", "array", "items", NewObj("type", "string"), "description", "The approvers with a way to answer: a link of their own, or Telegram's buttons"))
+	sendProps := NewObj(sentSchema()...)
+	sendProps.Set("skipped", NewObj("type", "array", "items", NewObj("type", "string"), "description", "With skip_unknown: the names of to the preset does not have, left out"))
 	return NewObj(
-		"send", NewObj("type", "object", "properties", NewObj(sentSchema()...)),
+		"send", NewObj("type", "object", "properties", sendProps),
 		"ask", NewObj("type", "object", "properties", askProps),
 		"cancel", NewObj("type", "object", "properties", NewObj("canceled", NewObj("type", "boolean"), "status", NewObj("enum", []any{"canceled", "decided", "expired", "unknown"}))),
 	)
@@ -470,8 +473,9 @@ func (e *Env) send(ctx context.Context, schemas *Obj, args any, meta map[string]
 	if err != nil {
 		return nil, err
 	}
+	skip, _ := s.Get("skip_unknown")
 	e.mu.Lock()
-	dests, err := e.resolve(strList(s, "to"), "with.to")
+	dests, skipped, err := e.resolveSkipping(strList(s, "to"), "with.to", skip == true)
 	e.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -494,6 +498,9 @@ func (e *Env) send(ctx context.Context, schemas *Obj, args any, meta map[string]
 	id := newID()
 	counts := summary(entries)
 	kv := []any{"id", id, "project", project, "run", runOf(meta), "to", destKeys(dests), "priority", msg.Priority}
+	if len(skipped) > 0 {
+		kv = append(kv, "skipped", skipped)
+	}
 	kv = append(kv, imageLog(img)...)
 	e.Log("notice", append(kv, countsLog(counts)...)...)
 	require, _ := getStr(s, "require")
@@ -501,7 +508,21 @@ func (e *Env) send(ctx context.Context, schemas *Obj, args any, meta map[string]
 		return nil, nodeErrorf("%s", why)
 	}
 	out := NewObj("id", id, "ok", counts["failed"] == 0, "sent", entriesJS(entries), "counts", countsJS(counts))
-	return &Result{Output: out, Text: said(entries) + ": " + strings.Join(destKeys(dests), ", ")}, nil
+	text := said(entries) + ": " + strings.Join(destKeys(dests), ", ")
+	if skip == true {
+		out.Set("skipped", toAny(nonNilStrings(skipped)))
+		if len(skipped) > 0 {
+			text += "; not in the preset: " + strings.Join(skipped, ", ")
+		}
+	}
+	return &Result{Output: out, Text: text}, nil
+}
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // ask is the node ask.

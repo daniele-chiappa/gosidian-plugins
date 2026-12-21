@@ -27,6 +27,7 @@ import { hostsOf } from "./kit/repos.ts";
 import { AnthropicProxy, upstreamsOf } from "./proxy.ts";
 import { ClaudeProber, runStep, StepError, VERSION, type Env } from "./run.ts";
 import { Subscription } from "./subscription.ts";
+import { Sessions } from "./sessions.ts";
 import { origin, StepLog, stepOf } from "./steps.ts";
 import { Versions, type Installer, type Registry } from "./versions.ts";
 import { NPM_REGISTRY, NpmInstaller, NpmRegistry } from "./npm.ts";
@@ -265,6 +266,23 @@ export async function start(opts: StartOptions): Promise<App> {
   });
   env.versions = versions;
   env.subscription = subscription;
+  // The sessions the steps keep, in the volume: those no step used for
+  // keep_days go, at the start and every hour.
+  let pruning: NodeJS.Timeout | undefined;
+  if (preset.sessions.keep_days > 0) {
+    const sessions = new Sessions({ dir: path.join(opts.versionsDir, "sessions"), keepDays: preset.sessions.keep_days, maxBytes: preset.sessions.max_bytes, log: elog });
+    const prune = () => {
+      try {
+        sessions.prune();
+      } catch (e) {
+        elog("removing the old sessions failed", { error: (e as Error).message });
+      }
+    };
+    prune();
+    pruning = setInterval(prune, 3600_000);
+    pruning.unref();
+    env.sessions = sessions;
+  }
 
   const man = manifest(preset, opts.registryUrl, opts.workers);
   const ops = operations(preset);
@@ -441,6 +459,7 @@ export async function start(opts: StartOptions): Promise<App> {
     subscription,
     steps,
     close: async () => {
+      if (pruning) clearInterval(pruning);
       server.closeAllConnections?.();
       await new Promise((ok) => server.close(() => ok(undefined)));
       await proxy.close();

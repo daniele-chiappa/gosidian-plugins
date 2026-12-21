@@ -111,13 +111,29 @@ export interface VersionMeta {
   installed_at: string;
   // effort_levels are those --effort takes, from the version's --help.
   effort_levels: string[];
+  // flags are the options the plugin passes only to a version that has
+  // them (OPTIONAL_FLAGS), from its --help; a version installed before
+  // the field has none written, and its --help is read at its first step.
+  flags?: string[];
   probe?: Probe;
 }
 
 export interface Installer {
   // install puts a version into dir, a new folder, and says where its
-  // binary is (relative to dir) and the effort levels it takes.
-  install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[] }>;
+  // binary is (relative to dir), the effort levels it takes and its
+  // optional flags.
+  install(version: string, dir: string): Promise<{ bin: string; effort_levels: string[]; flags?: string[] }>;
+  // help is a binary's --help.
+  help?(bin: string): Promise<string>;
+}
+
+// OPTIONAL_FLAGS are the options of Claude Code the plugin passes only to
+// a version whose --help names them.
+export const OPTIONAL_FLAGS = ["--system-prompt-snapshot"];
+
+// helpFlags are the OPTIONAL_FLAGS a version's --help names.
+export function helpFlags(help: string): string[] {
+  return OPTIONAL_FLAGS.filter((f) => new RegExp(`(^|\\s)${f}(\\s|$)`, "m").test(help));
 }
 
 export interface Prober {
@@ -179,6 +195,9 @@ export class Versions {
   private reprobed = false;
   // probing is the probe after the first install, for whoever waits for it.
   probing: Promise<void> = Promise.resolve();
+  // flagsRead are the flags of the versions whose meta has none, read from
+  // their --help once.
+  private flagsRead = new Map<string, Promise<string[]>>();
 
   constructor(o: VersionsOptions) {
     this.o = o;
@@ -268,7 +287,7 @@ export class Versions {
       const got = await this.o.installer.install(v, tmp);
       fs.rmSync(this.versionDir(v), { recursive: true, force: true });
       fs.renameSync(tmp, this.versionDir(v));
-      const m: VersionMeta = { version: v, bin: got.bin, installed_at: new Date().toISOString(), effort_levels: got.effort_levels };
+      const m: VersionMeta = { version: v, bin: got.bin, installed_at: new Date().toISOString(), effort_levels: got.effort_levels, flags: got.flags ?? [] };
       this.writeMeta(m);
       this.log("Claude Code installed", { version: v, effort_levels: got.effort_levels });
       return m;
@@ -386,8 +405,26 @@ export class Versions {
       const v = this.current();
       const m = v ? this.meta(v) : undefined;
       if (!m) throw new StepError("Claude Code is not installed");
-      return fn(m, this.binOf(m));
+      return fn({ ...m, flags: await this.flagsOf(m) }, this.binOf(m));
     });
+  }
+
+  // flagsOf are a version's optional flags: its meta's, else those its
+  // --help names, read once; none when it cannot be read.
+  private flagsOf(m: VersionMeta): Promise<string[]> {
+    if (m.flags) return Promise.resolve(m.flags);
+    let p = this.flagsRead.get(m.version);
+    if (!p) {
+      const help = this.o.installer.help;
+      p = help
+        ? help.call(this.o.installer, this.binOf(m)).then(helpFlags, (e) => {
+            this.log("reading the flags of Claude Code failed", { version: m.version, error: (e as Error).message });
+            return [];
+          })
+        : Promise.resolve([]);
+      this.flagsRead.set(m.version, p);
+    }
+    return p;
   }
 
   // update installs a version aside, probes it and, with doSwitch, makes it

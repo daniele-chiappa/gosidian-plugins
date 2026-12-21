@@ -302,3 +302,31 @@ func TestAChannelThatFails(t *testing.T) {
 	r := ok(t, ta, "send", map[string]any{"to": "alice", "title": "y", "channels": []any{"telegram", "ntfy"}})
 	eq(t, r.Counts, counts{Sent: 2})
 }
+
+// skip_unknown leaves out a person or a group the preset does not have,
+// as the people a discussion mentions may be, and names them; a room, a
+// topic or an address is refused all the same, and without it nothing
+// changes.
+func TestSendSkipUnknown(t *testing.T) {
+	f := newFakes(t)
+	ta := startApp(t, presetOf(t, f, ""), appOpts{})
+	o := ok(t, ta, "send", map[string]any{"to": []any{"alice", "zed", "@nobody", "carol"}, "title": "Menzione", "skip_unknown": true, "channels": []any{"telegram"}})
+	eq(t, o.OK, true)
+	eq(t, sorted(entryKeys(o.Sent, "to", "channel", "status")), []string{"alice/telegram/sent", "carol/telegram/sent"})
+	eq(t, o.raw["skipped"], []any{"zed", "@nobody"})
+	before := len(f.tg.Of("sendMessage"))
+	none := ok(t, ta, "send", map[string]any{"to": []any{"zed"}, "title": "Menzione", "skip_unknown": true})
+	eq(t, none.OK, true)
+	eq(t, len(none.Sent), 0)
+	eq(t, none.Counts, counts{})
+	eq(t, none.raw["skipped"], []any{"zed"})
+	eq(t, len(f.tg.Of("sendMessage")), before, "nothing went")
+	all := ok(t, ta, "send", map[string]any{"to": "alice", "title": "x", "skip_unknown": true, "channels": []any{"telegram"}})
+	eq(t, all.raw["skipped"], []any{})
+	plain := ok(t, ta, "send", map[string]any{"to": "alice", "title": "x", "channels": []any{"telegram"}})
+	eq(t, plain.raw["skipped"], nil)
+	for _, to := range []any{"#nowhere", "#alerts/unknown", "alice@example.com", "-1001234567890", "https://evil.example/hook"} {
+		match(t, refused(t, ta, "send", map[string]any{"to": []any{"alice", to}, "title": "x", "skip_unknown": true}), `is not a person|no room|has no topic`)
+	}
+	match(t, refused(t, ta, "send", map[string]any{"to": "zed", "title": "x"}), `"zed" is not a person`)
+}
