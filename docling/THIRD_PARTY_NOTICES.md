@@ -20,13 +20,13 @@ of its license as `LICENSE`.
 
 ## Python
 
-Python 3.12 (PSF-2.0), and 119 packages installed with pip. The main ones:
+Python 3.12 (PSF-2.0), and 121 packages installed with pip. The main ones:
 
 | Package | License |
 |---|---|
 | docling, docling-core, docling-ibm-models, docling-parse | MIT |
 | mcp, python-pptx | MIT |
-| torch (CPU build), transformers, huggingface-hub, safetensors, rapidocr, doclang | Apache-2.0 |
+| torch (CPU build), transformers, kernels, huggingface-hub, safetensors, rapidocr, doclang | Apache-2.0 |
 | torchvision, uvicorn, numpy, scipy | BSD |
 | pypdfium2 (with PDFium) | BSD-3-Clause and Apache-2.0 |
 | pillow | MIT-CMU |

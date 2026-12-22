@@ -4,6 +4,25 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.5.12] — 2026-12-22
+
+transformers past its advisory; nothing changes for gosidian. The manifest
+is the same but for the version.
+
+### Security
+- **transformers** 5.23.0 → 5.25.0
+  ([GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6),
+  high): its `transformers serve` command let any client load a model of
+  its choice. The plugin never runs that command.
+
+### Changed
+- What transformers 5.25.0 asks for: **huggingface-hub** 1.33.0 → 2.4.0,
+  **docling-ibm-models** 4.0.4 → 4.0.5, the first that takes it, and two
+  new packages, **kernels** 0.19.1 and tomlkit 0.15.2. docling stays
+  2.150.1, and the models are the same files.
+- On gosidian's conversion bench (30 pages and 11 whole documents) the
+  markdown and the pictures are 0.5.11's, byte for byte.
+
 ## [0.5.11] — 2026-12-18
 
 The image built again with Debian's security fixes; nothing changes in the

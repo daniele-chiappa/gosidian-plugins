@@ -7,7 +7,12 @@ docling==2.150.1
 pillow==13.0.0
 docling-core==2.107.1
 docling-parse==7.26.0
-docling-ibm-models==4.0.4
+docling-ibm-models==4.0.5
+# transformers, which docling's models run on, past GHSA-p9cj-vqc4-6qf6 (its
+# serve command, which the plugin never runs, loads any model a client
+# names, high). Newer than PYPI_BEFORE, as docling-ibm-models: PYPI_NEWER in
+# the Dockerfile.
+transformers==5.25.0
 # certifi without the emSign root of the compromised intermediate CAs; pip,
 # setuptools and wheel, which the image has from Python and torch, past
 # their advisories.

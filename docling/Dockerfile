@@ -41,8 +41,10 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 t
 ARG PYPI_BEFORE=2026-11-14T08:00:00Z
 # Packages taken newer than PYPI_BEFORE, each as PyPI stood just after its
 # release: docling-core 2.107.1, the docling-rs plugin's, so that both
-# write their markdown with the same docling-core.
-ARG PYPI_NEWER="docling-core=2026-11-16T10:00:00Z"
+# write their markdown with the same docling-core; transformers 5.25.0, past
+# its advisory, with kernels, which it asks for, and docling-ibm-models
+# 4.0.5, the first that takes the huggingface-hub 2 it asks for.
+ARG PYPI_NEWER="docling-core=2026-11-16T10:00:00Z docling-ibm-models=2026-11-25T17:00:00Z transformers=2026-12-01T19:00:00Z kernels=2026-11-27T13:00:00Z"
 COPY requirements.txt /app/requirements.txt
 RUN pip install uv==0.12.19 \
  && uv pip install --system --exclude-newer "${PYPI_BEFORE}" \

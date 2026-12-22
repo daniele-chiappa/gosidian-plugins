@@ -4,6 +4,21 @@ The changes of the `images` plugin, newest first. A tag
 `images/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-images:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.10] — 2026-12-22
+
+The image built again with Alpine's security fixes; nothing changes in the
+code or for gosidian. The manifest is the same but for the version.
+
+### Security
+- **GLib** 2.88.4-r0 → 2.88.4-r1 (CVE-2026-58016, critical for Alpine):
+  a crafted D-Bus introspection XML could make it read out of bounds.
+  libvips brings GLib; the plugin reads no such XML, and its container
+  has no D-Bus.
+
+### Changed
+- **apk-tools** 3.0.12 → 3.0.14 in the image, as Alpine's repository has
+  it.
+
 ## [0.2.9] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the
