@@ -139,7 +139,7 @@ func TestManifest(t *testing.T) {
 	if hasCJK(raw) {
 		t.Errorf("the manifest has ZeppBridge's Chinese: %s", raw)
 	}
-	if !strings.Contains(raw, "ZeppBridge 3.4.0") {
+	if !strings.Contains(raw, "ZeppBridge 3.4.1") {
 		t.Error("the description names ZeppBridge's version")
 	}
 	// The agents' tools, then the internal ones of the account's settings,
@@ -424,7 +424,7 @@ func TestHealth(t *testing.T) {
 	w := httptest.NewRecorder()
 	p.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
 	var h map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &h); err != nil || h["status"] != "ok" || h["zeppbridge"] != "3.4.0" || h["library"] != false {
+	if err := json.Unmarshal(w.Body.Bytes(), &h); err != nil || h["status"] != "ok" || h["zeppbridge"] != "3.4.1" || h["library"] != false {
 		t.Errorf("health %d %s", w.Code, w.Body)
 	}
 	if w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("X-Content-Type-Options") != "nosniff" {

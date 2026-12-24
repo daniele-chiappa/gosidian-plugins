@@ -230,7 +230,7 @@ gap in the line, never a zero.
 ```yaml
 services:
   zepp:
-    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.0
+    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.1
     restart: unless-stopped
     env_file: [zepp.env]          # ZEPPBRIDGE_APP_TOKEN, ZEPP_USER_ID
     environment:
@@ -302,7 +302,7 @@ sh zepp/scripts/test.sh
 
 vet, gofmt and the tests with the race detector, in `golang:alpine`, then
 the page's types, tests and build in the Node of the Dockerfile. The test
-binary stands in for `zeppbridge-mcp` (with the tools of ZeppBridge 3.4.0
+binary stands in for `zeppbridge-mcp` (with the tools of ZeppBridge 3.4.1
 in `testdata`) and for `zeppbridge-cli`: neither ZeppBridge nor the
 network is needed.
 

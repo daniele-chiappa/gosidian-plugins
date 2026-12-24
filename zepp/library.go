@@ -280,8 +280,9 @@ func (l *Library) Sync(ctx context.Context, o SyncOptions) (map[string]any, erro
 
 // Upgrade brings a library an older ZeppBridge wrote to the schema of the
 // image's: a new ZeppBridge reads it only after zeppbridge-cli reprocess,
-// which needs no network (3.4.0 over 3.2.1's: schema v53 to v60, its 680
-// stored answers parsed again in 2 s). Until then every read answers
+// which needs no network (3.4.0 over 3.2.1's: schema v53 to v60; 3.4.1
+// over 3.4.0's: v60 to v63; each time 680 stored answers parsed again in
+// 2 s). Until then every read answers
 // schema_mismatch. It runs once at the start, and when a status finds the
 // library behind; it says whether it upgraded.
 func (l *Library) Upgrade(ctx context.Context) (bool, error) {
@@ -348,8 +349,8 @@ func (l *Library) Status(ctx context.Context) (map[string]any, error) {
 	}
 	// A stream's fetch, parse and write are ZeppBridge's states, not its
 	// records. 3.2.1 gave the last answer's, where an empty answer from
-	// Zepp counted as a failed parse; 3.4.0 gives parseErrorKind and says
-	// ok after a sync whose report had the stream failed.
+	// Zepp counted as a failed parse; 3.4.0 and later give parseErrorKind
+	// and say ok after a sync whose report had the stream failed.
 	report["notes"] = []any{"fetch, parse and write are ZeppBridge's states of each stream, not its records: the records the library holds stay when Zepp's answer is empty or cannot be read. A sync's own report, and get_data_health, say what each stream got and why."}
 	report["library"] = code != exitNotSetUp
 	report["token_set"] = l.current().AppToken != ""

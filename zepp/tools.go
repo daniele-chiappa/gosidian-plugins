@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -52,7 +53,7 @@ var readTools = []readTool{
 	{"get_data_health", "The library's state, stream by stream: whether fetching, parsing and writing worked, the coverage and the last success. It tells \"not synced\" from \"no data that day\".",
 		map[string]string{"windowDays": "The days the coverage is judged over"}},
 	{"get_training_plan", "The training plans ZeppBridge keeps: the active one, its delivery to the watch per 7-day window, the drafts.", nil},
-	// ZeppBridge 3.4.0's analyses: worked out from the library, no network.
+	// ZeppBridge's analyses (3.4.0): worked out from the library, no network.
 	{"get_strength_progress", "Strength progress, per exercise: each session's heaviest weight, the reps at each weight, the volume of a set and of a session, an estimated 1RM, and the personal records (newRecords: what that session beat, against the whole history before it); per week, the sets and volume of each muscle group, as the main mover only (secondarySets: the sets it assisted in, a measure of involvement); and, apart, the watch's training load. The user's own names, merges and muscle groups set in ZeppBridge apply; Zepp's codes are in sourceCodes. Weights in kg. The 1RM is estimated only from sets of up to oneRepMaxMaxReps reps, with oneRepMaxFormula: an estimate, not a measure. Sessions without per-set records are listed in coverage.missing and count in no curve or record; a set without a weight counts as a set only. metrics give each value's source, unit, window and coverage.",
 		map[string]string{"actionCode": "Only this exercise: an actionCode, or one of the sourceCodes, of an answer", "days": "Days back, today included; 3650 is all", "limit": "How many exercises, the most trained first (totalExercises says how many there are)", "muscleGroup": "Only the exercises that work this muscle group, as the main mover or assisting"}},
 	{"get_route_comparison", "The workouts on one route compared (runs, rides, walks and hikes): the anchor and the others, each with its time, distance, pace in s/km, average heart rate and load, and the median and range of the anchor, the one before it and the rest. rule says what makes the same route: start, end, distance and track must match; differentTrack counts the workouts with the same start and end on another track, left out. With nothing to compare, reason says why (no_routes, no_same_route...). No coordinates are given. Weather, ground and the day's form are not in the data: do not take them as known.",
@@ -196,13 +197,30 @@ var englishTexts = map[string]string{
 	"运动明细与轨迹":      "Workout details and routes",
 	"体重与体成分":       "Weight and body composition",
 	"压力 / 血氧等可选指标": "Stress, blood oxygen and other optional metrics",
-	"从第一天有数据起，没有观察到缺口。":            "No gap since the first day with data.",
-	"手表偶尔才给一次：空白日期是正常的，不代表数据丢失。":   "The watch gives it only now and then: days without it are normal, no data was lost.",
-	"按事件产生：没有记录代表这段时间没有对应活动，不是缺口。": "Made by events: no record means no such activity in the period, not a gap.",
-	"这段时间还没有任何本地数据；先做一次同步再看。":      "No data in the library for the period yet: sync first.",
-	"打开数据文件夹":          "Open the data folder (in ZeppBridge's desktop app)",
-	"本机数据库、备份和导出都在这里。": "The local database, its backups and exports are there.",
-	"检查数据库完整性":         "Check the database's integrity (in ZeppBridge's desktop app)",
+	"从第一天有数据起，没有观察到缺口。": "No gap since the first day with data.",
+	// The metrics get_data_health names in words; the others keep their key.
+	"最大摄氧量（VO₂max）": "VO2max",
+	"乳酸阈值心率":        "Lactate threshold heart rate",
+	"乳酸阈值配速":        "Lactate threshold pace",
+	"静息心率":          "Resting heart rate",
+	"训练负荷":          "Training load",
+	"血氧":            "Blood oxygen",
+	"呼吸率":           "Respiratory rate",
+	"皮温":            "Skin temperature",
+	// What get_data_health suggests when there is something to do.
+	"重新连接 Zepp 账号":                             "Connect the Zepp account again",
+	"有数据流因为认证失效而拉不到数据。":                        "A stream got no data because the sign-in is no longer valid.",
+	"用当前解析器重放本地报文":                             "Parse the stored answers again with this version's parser",
+	"再同步一次":                                    "Sync again",
+	"上一次有数据流没能从云端取回数据。":                        "In the last sync a stream could not get its data from the cloud.",
+	"做第一次同步":                                   "Do the first sync",
+	"本机还没有任何一次成功的云端同步记录。":                      "The library has no successful sync yet.",
+	"手表偶尔才给一次：空白日期是正常的，不代表数据丢失。":               "The watch gives it only now and then: days without it are normal, no data was lost.",
+	"按事件产生：没有记录代表这段时间没有对应活动，不是缺口。":             "Made by events: no record means no such activity in the period, not a gap.",
+	"这段时间还没有任何本地数据；先做一次同步再看。":                  "No data in the library for the period yet: sync first.",
+	"打开数据文件夹":                                  "Open the data folder (in ZeppBridge's desktop app)",
+	"本机数据库、备份和导出都在这里。":                         "The local database, its backups and exports are there.",
+	"检查数据库完整性":                                 "Check the database's integrity (in ZeppBridge's desktop app)",
 	"对整库做一次 SQLite integrity_check，大库上需要一点时间。": "Runs SQLite's integrity_check on the whole library; it takes a while on a large one.",
 	"没有待拉取的跑步明细":                               "No workout details to fetch.",
 	"至少一个核心数据流失败；同步未报告成功":                      "At least one core stream failed: the sync did not report success.",
@@ -243,10 +261,15 @@ var englishForms = []struct {
 	// The empty answers of Zepp's cloud: nothing new, nothing lost.
 	{regexp.MustCompile(`^数据不可用: 响应 ([\w.]+) 为空$`), "No data: Zepp's answer had an empty $1 (nothing new since the last sync)."},
 	{regexp.MustCompile(`^已解析可用数据；(\d+) 个可选响应没有可识别记录$`), "The data were read; $1 optional answers had no record ZeppBridge recognizes."},
-	// A stream's answer ZeppBridge could not decode (3.4.0's heart_rate:
-	// heartRateData "不是合法 base64", not valid base64), once per field.
-	{regexp.MustCompile(`^数据不可用: ([\w.]+): (\w+) 不是合法 base64: ([^;]+)(?:; \w+ 不是合法 base64: [^;]+)*$`),
-		"No data: $1: ZeppBridge could not decode $2 (not valid base64: $3)."},
+	// get_data_health: a stream's gaps, and why the stored answers want parsing again.
+	{regexp.MustCompile(`^从第一天有数据起，有 (\d+) 天没有观察到数据。手表没戴、没同步或云端未返回都会造成缺口。$`),
+		"Days without data since the first day with some: $1. The watch not worn, not synced, or no answer from the cloud each leave a gap."},
+	{regexp.MustCompile(`^本机派生数据还是 更早的版本 产出的，当前解析器是 (\S+)。重放不触网，也不会改写云端同步时间。$`),
+		"The library's data were made by an earlier parser, and the current one is $1. Parsing again uses no network and does not change the time of the last sync."},
+	{regexp.MustCompile(`^本机派生数据还是 (\S+) 产出的，当前解析器是 (\S+)。重放不触网，也不会改写云端同步时间。$`),
+		"The library's data were made by the parser $1, and the current one is $2. Parsing again uses no network and does not change the time of the last sync."},
+	{regexp.MustCompile(`^有 (\d+) 份已保留的报文尚未完成归一化处理。重放不触网，也不会改写云端同步时间。$`),
+		"Stored answers not parsed yet: $1. Parsing them uses no network and does not change the time of the last sync."},
 	// A section get_workout_series does not know, and the ones it does.
 	{regexp.MustCompile(`^未知的 section：(\w+)。可选 ([\w、]+)。$`), "Unknown section $1: one of $2."},
 	// An argument a read needs and did not get.
@@ -258,10 +281,55 @@ var englishForms = []struct {
 		"Among the authorized records only $2 runs of a similar distance (±$1%) have this value, fewer than $3: this workout's value alone, no comparison."},
 }
 
+// streamData is a stream's answer ZeppBridge could not read, item by item
+// after the stream's name, the items' reasons joined by "; ".
+var streamData = regexp.MustCompile(`^数据不可用: ([\w.]+): (.+)$`)
+
+// streamDataReasons are the reasons of streamData's items: a field that is
+// not valid base64 (3.4.0's heart_rate without its padding, 3.4.1's with a
+// last character whose bits go past the byte), and a reading of more bytes
+// than the single one ZeppBridge has verified.
+var streamDataReasons = []struct {
+	re *regexp.Regexp
+	en string
+}{
+	{regexp.MustCompile(`^(\w+) 不是合法 base64: (.+?)\.?$`), "ZeppBridge could not decode $1 (not valid base64: $2)"},
+	{regexp.MustCompile(`^(\w+) 有 (\d+) 字节，仅单字节读数已验证，未解析$`), "$1 has $2 bytes, and only single-byte readings are verified: not read"},
+}
+
+// englishStreamData gives streamData in English, each different reason
+// once, when the plugin knows every one of them.
+func englishStreamData(s string) (string, bool) {
+	m := streamData.FindStringSubmatch(s)
+	if m == nil {
+		return s, false
+	}
+	var reasons []string
+	for _, part := range strings.Split(m[2], "; ") {
+		en := ""
+		for _, r := range streamDataReasons {
+			if r.re.MatchString(part) {
+				en = r.re.ReplaceAllString(part, r.en)
+				break
+			}
+		}
+		if en == "" {
+			return s, false
+		}
+		if !slices.Contains(reasons, en) {
+			reasons = append(reasons, en)
+		}
+	}
+	return "No data: " + m[1] + ": " + strings.Join(reasons, "; ") + ".", true
+}
+
 // englishText gives a text of ZeppBridge in English when the plugin
 // knows it, and ok false otherwise.
 func englishText(s string) (string, bool) {
 	if en, ok := englishTexts[s]; ok {
+		return en, true
+	}
+	if en, ok := englishStreamData(s); ok {
 		return en, true
 	}
 	for _, f := range englishForms {

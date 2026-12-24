@@ -4,7 +4,16 @@ The changes of the `claude` plugin, newest first. A tag `claude/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-claude:X.Y.Z`, and its release
 notes are its section here.
 
-## [Unreleased]
+## [0.5.1] — 2026-12-22
+
+### Security
+- **The transcript of a step's session is read from the file that was
+  checked**: with no user of its own for the step (a server not run as
+  root), the plugin checked the file by its path and then read the path
+  again, and a link put there in between would have been followed. It opens
+  the file once, refusing a link, and counts the bytes it reads, so a file
+  that grows stays under `max_mb`. The image, whose steps have users of
+  their own, reads as before. Found by CodeQL.
 
 ## [0.5.0] — 2026-12-19
 

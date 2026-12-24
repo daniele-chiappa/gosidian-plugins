@@ -61,7 +61,7 @@ func TestApp(t *testing.T) {
 	p = testPlugin(t, appEnv(t))
 	_, raw := readManifest(t, p)
 	for _, want := range []string{`"apps":[{`, `"note_type":"zepp"`, `"bridge":"tools/1"`, `"url":"https://zepp.example.com/app/"`,
-		`"alt_urls":["http://127.0.0.1:8101/app/"]`, `"title":"Orologio"`, `"engine":"ZeppBridge 3.4.0"`} {
+		`"alt_urls":["http://127.0.0.1:8101/app/"]`, `"title":"Orologio"`, `"engine":"ZeppBridge 3.4.1"`} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("manifest without %s: %s", want, raw)
 		}
@@ -85,7 +85,7 @@ func TestApp(t *testing.T) {
 		t.Errorf("an asset: %d %v", w.Code, w.Header())
 	}
 	w = get("/app/about")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ZeppBridge</a> 3.4.0") || !strings.Contains(w.Body.String(), "mcp-go") ||
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ZeppBridge</a> 3.4.1") || !strings.Contains(w.Body.String(), "mcp-go") ||
 		!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors https://vault.example.com http://127.0.0.1:8084") {
 		t.Errorf("/app/about: %d %v %s", w.Code, w.Header(), w.Body)
 	}

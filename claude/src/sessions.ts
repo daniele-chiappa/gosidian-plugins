@@ -174,6 +174,36 @@ export function putTranscript(home: string, cwd: string, id: string, data: Buffe
   if (r.status !== 0) throw new Error(`the session's transcript could not be put in the step's home: ${(r.stderr?.toString() || r.error?.message || `exit ${r.status}`).trim().slice(0, 300)}`);
 }
 
+// openRegular opens a regular file to read, or nothing: a link is refused by
+// the open itself and the kind is the open file's, so what is read is what
+// was checked. A named pipe opens without waiting for its writer.
+function openRegular(file: string): number | undefined {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  } catch {
+    return undefined;
+  }
+  if (fs.fstatSync(fd).isFile()) return fd;
+  fs.closeSync(fd);
+  return undefined;
+}
+
+// readUpTo reads an open file to its end, too_large past max bytes: the
+// bytes read are counted, not the size a file still growing had before.
+function readUpTo(fd: number, max: number): Buffer | "too_large" {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for (;;) {
+    const b = Buffer.allocUnsafe(Math.min(1 << 20, max + 1 - total));
+    const n = fs.readSync(fd, b, 0, b.length, null);
+    if (n === 0) return Buffer.concat(chunks, total);
+    total += n;
+    if (total > max) return "too_large";
+    chunks.push(b.subarray(0, n));
+  }
+}
+
 // getTranscript reads the transcript of the session id from the step's
 // home, as the step's user: a regular file under ~/.claude/projects (a
 // link is not followed). undefined when there is none; too_large when it
@@ -181,18 +211,22 @@ export function putTranscript(home: string, cwd: string, id: string, data: Buffe
 export function getTranscript(home: string, id: string, max: number, user: User): Buffer | "too_large" | undefined {
   const root = path.join(home, ".claude", "projects");
   if (!user) {
-    let found: string | undefined;
+    let fd: number | undefined;
     try {
-      for (const d of fs.readdirSync(root)) {
-        const f = path.join(root, d, `${id}.jsonl`);
-        if (fs.lstatSync(f, { throwIfNoEntry: false })?.isFile()) found = f;
+      for (const d of fs.readdirSync(root, { withFileTypes: true })) {
+        // A link to a folder is no folder here, as for find below.
+        if (d.isDirectory()) fd = openRegular(path.join(root, d.name, `${id}.jsonl`));
+        if (fd !== undefined) break;
       }
     } catch {
       return undefined;
     }
-    if (!found) return undefined;
-    if (fs.statSync(found).size > max) return "too_large";
-    return fs.readFileSync(found);
+    if (fd === undefined) return undefined;
+    try {
+      return readUpTo(fd, max);
+    } finally {
+      fs.closeSync(fd);
+    }
   }
   const r = spawnSync("/bin/sh", ["-c", 'f=$(find "$0" -mindepth 2 -maxdepth 2 -type f -name "$1" 2>/dev/null | head -n 1); [ -n "$f" ] || exit 3; exec cat -- "$f"', root, `${id}.jsonl`], {
     env: { PATH: "/usr/bin:/bin" },

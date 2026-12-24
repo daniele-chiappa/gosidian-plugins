@@ -14,7 +14,7 @@ import { accessTools, aliasesOf, parsePreset, readSecret, readSecrets, runSchema
 import { buildArgs, buildEnv, commitMessage, effortOf, mcpConfig, mcpOf, priceOf, settingsOf, systemPrompt, targetOf } from "../src/run.ts";
 import { stepOf } from "../src/steps.ts";
 import { compareVersions, helpFlags, isVersion, RWLock } from "../src/versions.ts";
-import { Sessions } from "../src/sessions.ts";
+import { getTranscript, putTranscript, Sessions } from "../src/sessions.ts";
 import { effortLevels, findBinary } from "../src/npm.ts";
 import { fromEndpoint, fromHeaders, rateLimitHeaderNames, Subscription } from "../src/subscription.ts";
 import { safeName } from "../src/files.ts";
@@ -306,6 +306,41 @@ test("buildArgs: print mode, the limits, only the node's tools, nothing from dis
 test("helpFlags: the optional flags a version's --help names", () => {
   assert.deepEqual(helpFlags("  --system-prompt-snapshot <on|off>     Record the system prompt"), ["--system-prompt-snapshot"]);
   assert.deepEqual(helpFlags("  --system-prompt <prompt>  System prompt\n  --system-prompt-snapshotx"), []);
+});
+
+test("getTranscript: a regular file up to max bytes, never through a link", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "claude-home-"));
+  try {
+    const id = "11111111-2222-4333-8444-555555555555";
+    const root = path.join(home, ".claude", "projects");
+    const get = (max = 1 << 20) => getTranscript(home, id, max, undefined);
+    assert.equal(get(), undefined, "no folder of sessions");
+    putTranscript(home, "/work/a", id, Buffer.from("one\ntwo\n"), undefined);
+    assert.equal(String(get()), "one\ntwo\n");
+    assert.equal(String(get(8)), "one\ntwo\n", "max bytes are taken");
+    assert.equal(get(7), "too_large");
+    const big = Buffer.alloc((2 << 20) + 5, "x");
+    putTranscript(home, "/work/a", id, big, undefined);
+    assert.ok(big.equals(get(4 << 20) as Buffer), "more than one read");
+
+    const file = path.join(root, "-work-a", `${id}.jsonl`);
+    const other = path.join(home, "other.jsonl");
+    fs.renameSync(file, other);
+    fs.symlinkSync(other, file);
+    assert.equal(get(4 << 20), undefined, "a link in the file's place");
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    assert.equal(get(), undefined, "a folder in the file's place");
+
+    fs.rmSync(path.join(root, "-work-a"), { recursive: true });
+    const outside = path.join(home, "outside");
+    fs.mkdirSync(outside);
+    fs.renameSync(other, path.join(outside, `${id}.jsonl`));
+    fs.symlinkSync(outside, path.join(root, "-work-b"));
+    assert.equal(get(4 << 20), undefined, "a project's folder that is a link");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("Sessions: tied to a project and an endpoint, kept keep_days from the last step, one step at a time", async () => {

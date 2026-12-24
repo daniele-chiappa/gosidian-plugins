@@ -6,6 +6,45 @@ notes are its section here.
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-28
+
+ZeppBridge 3.4.1 in place of 3.4.0. Its library has a new schema (v63
+over v60), which the plugin upgrades by itself at its first start, as
+0.5.0 does (2 s on our test library, no network). `get_baselines` and
+`get_metric_series` take two more metrics, so the manifest changes:
+accept it again (`gosidian plugin accept --pending`).
+
+Copy the volume `/data` before the update: 0.5.0 does not read the new
+schema, so going back needs the library as it was.
+
+### Changed
+- **ZeppBridge 3.4.0 → 3.4.1**:
+  - the packed heart rate of Zepp's cloud is read when its base64 has no
+    `=` padding (ZeppBridge#186, which we reported). On the account we
+    try it with, the stream still fails: that day's items have shapes
+    ZeppBridge does not read yet (a last character with bits past the
+    byte, a reading of two bytes), so the sync stays `partial`;
+  - the resting heart rate is the one the Zepp app shows on its home
+    screen and the watch, and readiness goes on the watch's day: the
+    upgrade parses the stored answers again;
+  - body composition keeps more of the fields of the official API and of
+    the scales (muscle mass, protein ratio) and drops values out of a
+    plausible range; a stationary bike no longer has an absurd distance
+    and pace;
+  - `get_baselines` and `get_metric_series` take `sleep_hrv` and
+    `sleep_rhr`, the night's HRV and resting heart rate.
+- 3.4.1's import of strength sessions from 训记 (Xunji), with a key saved
+  in ZeppBridge's desktop app, and its training plans by heart-rate zone
+  are writes: the plugin gives the agents none.
+
+### Fixed
+- **English**: ZeppBridge's message on a stream's items it could not read
+  is in English reason by reason, a reading of more than one byte
+  included; a message with that reason stayed in Chinese.
+- **English**: every text of `get_data_health` comes in English. A stream's
+  days without data, the names of VO2max and seven more metrics and the
+  actions it suggests stayed in Chinese.
+
 ## [0.5.0] — 2026-12-17
 
 ZeppBridge 3.4.0 in place of 3.2.1, and its four analyses as reads for

@@ -43,14 +43,14 @@ func testBin(t *testing.T) string {
 	return dir
 }
 
-// fakeMCP answers as zeppbridge-mcp 3.4.0 does, with the tools of
+// fakeMCP answers as zeppbridge-mcp 3.4.1 does, with the tools of
 // testdata and a few results.
 func fakeMCP() int {
 	if os.Getenv("ZEPPBRIDGE_APP_TOKEN") != "" {
 		fmt.Fprintln(os.Stderr, "the reads got the App Token")
 		return 9
 	}
-	list, err := os.ReadFile(filepath.Join(os.Getenv("ZEPP_FAKE_DIR"), "testdata", "tools-3.4.0.json"))
+	list, err := os.ReadFile(filepath.Join(os.Getenv("ZEPP_FAKE_DIR"), "testdata", "tools-3.4.1.json"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -74,7 +74,7 @@ func fakeMCP() int {
 		}
 		switch req.Method {
 		case "initialize":
-			answer(map[string]any{"protocolVersion": "2025-06-18", "serverInfo": map[string]any{"name": "zeppbridge", "version": "3.4.0"}})
+			answer(map[string]any{"protocolVersion": "2025-06-18", "serverInfo": map[string]any{"name": "zeppbridge", "version": "3.4.1"}})
 		case "tools/list":
 			answer(json.RawMessage(list))
 		case "tools/call":
@@ -230,7 +230,7 @@ func fakeCLI(args []string) int {
 	}
 	log(strings.Join(args, " ") + " @" + auth.RegionHost)
 	// A file old-schema stands for a library an older ZeppBridge wrote: as
-	// 3.4.0, status answers schema_mismatch until reprocess upgrades it.
+	// 3.4.1, status answers schema_mismatch until reprocess upgrades it.
 	oldSchema := filepath.Join(dir, "old-schema")
 	switch args[0] {
 	case "reprocess":
@@ -249,7 +249,7 @@ func fakeCLI(args []string) int {
 		}
 		if _, err := os.Stat(oldSchema); err == nil {
 			_ = out.Encode(map[string]any{"dataDir": dir, "errorKind": "schema_mismatch", "ok": false,
-				"message": "This library is still v53 and this build needs v60. A read-only connection cannot upgrade it: run `zeppbridge-cli reprocess` on a headless machine, or launch the desktop app once."})
+				"message": "This library is still v60 and this build needs v63. A read-only connection cannot upgrade it: run `zeppbridge-cli reprocess` on a headless machine, or launch the desktop app once. Both take a backup before upgrading. Then try again."})
 			return exitOK
 		}
 		_ = out.Encode(map[string]any{"dataDir": dir, "ok": true, "lastCloudSyncAt": "2026-12-04T07:00:00+01:00"})
@@ -265,7 +265,7 @@ func fakeCLI(args []string) int {
 		}
 		return exitOK
 	case "sync":
-		// As ZeppBridge 3.4.0: --max-chunks only past a year of history.
+		// As ZeppBridge 3.4.1: --max-chunks only past a year of history.
 		days, chunks := 0, false
 		for i, a := range args {
 			if a == "--days" && i+1 < len(args) {

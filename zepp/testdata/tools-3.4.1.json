@@ -94,6 +94,8 @@
         "mental_charge",
         "stress",
         "respiratory_rate",
+        "sleep_hrv",
+        "sleep_rhr",
         "resting_hr",
         "spo2_odi",
         "spo2_night_score",
@@ -190,6 +192,8 @@
         "mental_charge",
         "stress",
         "respiratory_rate",
+        "sleep_hrv",
+        "sleep_rhr",
         "resting_hr",
         "spo2_odi",
         "spo2_night_score",
@@ -645,7 +649,7 @@
     "additionalProperties": false,
     "properties": {
      "plan": {
-      "description": "plan 是一个 JSON 对象（格式 zeppbridge-plan/3）：format 写 \"zeppbridge-plan/3\"；summary 一句话；from / to（YYYY-MM-DD）是这份计划管的日子，这几天里没写训练的就是休息日，发布时会清掉这几天原有的 ZeppBridge 计划；rest 可选，[{date, bedtime \"22:30\", sleepTarget \"8h30m\", note}]；workouts：[{date, sport, variant, name, focus, description, steps}]。sport 只有 running / cycling / pool_swim / open_water_swim 能发到手表，这是 Zepp 接口的限制（走路、徒步、力量、轮滑、越野滑雪会被拦下；力量训练的动作和组数也发不过去）；variant 跑步写 outdoor / treadmill / track / trail（越野跑），骑行写 outdoor / indoor / mountain（山地车）；name 14 个字以内（手表列表会截断）；focus（训练目的，短词）和 description（要点）必填。steps 每一步 {kind, duration, target, note}：kind 是 warmup / active / interval / recovery / rest / cooldown；duration 写 \"20min\"、\"90s\"、\"1h\"、\"400m\"、\"5km\"（m 是米不是分钟）；target 写 \"hr 135-150\"、\"pace 5:30-5:50\"、\"power 200-220\"，不写就是不设目标。游泳：泳池每一步至少 25 米，不写配速目标（用心率或不设）。重复组 {repeat: 3, steps: [...]}，不能嵌套。最远排到今天之后 56 天，日期不能早于今天。",
+      "description": "plan 是一个 JSON 对象（格式 zeppbridge-plan/3）：format 写 \"zeppbridge-plan/3\"；summary 一句话；from / to（YYYY-MM-DD）是这份计划管的日子，这几天里没写训练的就是休息日，发布时会清掉这几天原有的 ZeppBridge 计划；rest 可选，[{date, bedtime \"22:30\", sleepTarget \"8h30m\", note}]；workouts：[{date, sport, variant, name, focus, description, steps}]。sport 只有 running / cycling / pool_swim / open_water_swim 能发到手表，这是 Zepp 接口的限制（走路、徒步、力量、轮滑、越野滑雪会被拦下；力量训练的动作和组数也发不过去）；variant 跑步写 outdoor / treadmill / track / trail（越野跑），骑行写 outdoor / indoor / mountain（山地车）；name 14 个字以内（手表列表会截断）；focus（训练目的，短词）和 description（要点）必填。steps 每一步 {kind, duration, target, note}：kind 是 warmup / active / interval / recovery / rest / cooldown；duration 写 \"20min\"、\"90s\"、\"1h\"、\"400m\"、\"5km\"（m 是米不是分钟）；target 写 \"hr 135-150\"、\"pace 5:30-5:50\"、\"power 200-220\"，不写就是不设目标；也可以按手表的心率区间写 \"hr zone 2\"（1–5），发布时按手表最近下发的区间换算成心率，区间变了重发就跟上。Zepp 接口没有「按圈键结束」的步骤，duration 只能是时间或距离。游泳：泳池每一步至少 25 米，不写配速目标（用心率或不设）。重复组 {repeat: 3, steps: [...]}，不能嵌套。最远排到今天之后 56 天，日期不能早于今天。",
       "type": "object"
      }
     },
@@ -1083,6 +1087,30 @@
     "type": "object"
    },
    "name": "export_data"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "从训记（力量训练记录 App）的 Open API 拉最近 days 天（含今天，默认 30，最多 366）的训练，                 作为一批导入本机：动作名、每组重量和次数（热身组、没做完的组不算），只在本机，不写回 Zepp 云端和手表；                 上次从训记导入的同一次训练会就地更新；和手表记录时间重叠的默认跳过，fill_watch=true 时把组补进手表那条（保留手表心率）。Key 由用户在 ZeppBridge 运动页「导入 → 训记」里填（在训记 App 里申请）。                 state：done / running（还在后台拉，过一会再调用一次拿最终结果，不会重复导入）/ not_configured（还没填 Key）/ key_rejected /                 busy / upstream_error / failed。用户想撤销就在桌面端导入记录里整批撤销。不进改动账本。 没有采样就是缺失：字段为 null 或整段不存在。任何情况下都不会用 0、上一个值或估算值填空。一条曲线的点数少于时间跨度，说明那几天确实没有数据，不是丢了。",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "days": {
+      "maximum": 366,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "fill_watch": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_xunji"
   }
  ]
 }

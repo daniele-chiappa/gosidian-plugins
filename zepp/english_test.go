@@ -35,15 +35,37 @@ func TestEnglishUnitsAndMessages(t *testing.T) {
 		err.Error() != "ZeppBridge: source is missing" {
 		t.Errorf("a missing argument: %v", err)
 	}
-	// ZeppBridge 3.4.0: a partial sync, a stream it could not decode, a section get_workout_series does not know.
+	// ZeppBridge 3.4.0 and later: a partial sync, a stream it could not decode, a section get_workout_series does not know.
 	for zh, en := range map[string]string{
 		"至少一个核心数据流失败；同步未报告成功":                                                                                       "At least one core stream failed: the sync did not report success.",
 		"数据不可用: heart_rate: heartRateData 不是合法 base64: Invalid padding; heartRateData 不是合法 base64: Invalid padding": "No data: heart_rate: ZeppBridge could not decode heartRateData (not valid base64: Invalid padding).",
 		"未知的 section：nope。可选 summary、samples、route、pauses、splits、laps、climbs、strength。":                             "Unknown section nope: one of summary, samples, route, pauses, splits, laps, climbs, strength.",
+		// ZeppBridge 3.4.1: a last character with bits past the byte, and a reading of two bytes.
+		"数据不可用: heart_rate: heartRateData 不是合法 base64: Invalid last symbol 103, offset 1.; heartRateData 有 2 字节，仅单字节读数已验证，未解析": "No data: heart_rate: ZeppBridge could not decode heartRateData (not valid base64: Invalid last symbol 103, offset 1); heartRateData has 2 bytes, and only single-byte readings are verified: not read.",
+		"数据不可用: heart_rate: heartRateData 有 3 字节，仅单字节读数已验证，未解析":                                                                "No data: heart_rate: heartRateData has 3 bytes, and only single-byte readings are verified: not read.",
 	} {
 		if got, ok := englishText(zh); !ok || got != en {
 			t.Errorf("%q: %q", zh, got)
 		}
+	}
+	// get_data_health's metrics, gaps and suggested actions, as ZeppBridge 3.4.1 writes them.
+	for _, zh := range []string{"最大摄氧量（VO₂max）", "乳酸阈值心率", "乳酸阈值配速", "静息心率", "训练负荷", "血氧", "呼吸率", "皮温",
+		"重新连接 Zepp 账号", "有数据流因为认证失效而拉不到数据。", "用当前解析器重放本地报文", "再同步一次",
+		"上一次有数据流没能从云端取回数据。", "做第一次同步", "本机还没有任何一次成功的云端同步记录。",
+		"本机派生数据还是 zepp-normalizer-a 产出的，当前解析器是 zepp-normalizer-b。重放不触网，也不会改写云端同步时间。",
+		"本机派生数据还是 更早的版本 产出的，当前解析器是 zepp-normalizer-b。重放不触网，也不会改写云端同步时间。",
+		"有 12 份已保留的报文尚未完成归一化处理。重放不触网，也不会改写云端同步时间。"} {
+		if got, ok := englishText(zh); !ok || hasCJK(got) {
+			t.Errorf("%q: %q", zh, got)
+		}
+	}
+	if got, _ := englishText("从第一天有数据起，有 3 天没有观察到数据。手表没戴、没同步或云端未返回都会造成缺口。"); got !=
+		"Days without data since the first day with some: 3. The watch not worn, not synced, or no answer from the cloud each leave a gap." {
+		t.Errorf("a stream's gaps: %q", got)
+	}
+	// A reason the plugin does not know leaves the whole text as it is.
+	if got, ok := englishText("数据不可用: heart_rate: heartRateData 不是合法 base64: Invalid padding; heartRateData 无法识别"); ok {
+		t.Errorf("an unknown reason: %q", got)
 	}
 	if got := englishMessage("数据不可用"); got != "数据不可用 (ZeppBridge's message, in Chinese)" {
 		t.Errorf("an unknown message: %q", got)
