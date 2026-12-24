@@ -168,13 +168,6 @@ type appOpts struct {
 
 var defaultNow = time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC).UnixMilli()
 
-func freePort(t *testing.T) int {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
-}
-
 // startApp starts the plugin on free ports, its public_url the reply
 // page's, at a time the test sets (default 12:00 in Rome).
 func startApp(t *testing.T, p *Preset, o appOpts) *testApp {
@@ -188,18 +181,21 @@ func startApp(t *testing.T, p *Preset, o appOpts) *testApp {
 	if o.secrets != nil {
 		secrets = *o.secrets
 	}
-	httpPort := freePort(t)
-	if p.PublicURL == "" {
-		p.PublicURL = fmt.Sprintf("http://127.0.0.1:%d", httpPort)
-	}
 	logs := &logBuf{}
-	app, err := Start(StartOptions{Preset: p, Secrets: &secrets, Token: "t0k", Port: 0, HTTPPort: httpPort,
+	app, err := Start(StartOptions{Preset: p, Secrets: &secrets, Token: "t0k", Port: 0, HTTPPort: 0,
 		Now: func() int64 { return clock.Load() }, TickEvery: -1,
 		Log: func(m string, f *Obj) { logs.add(m + " " + jsJSON(f)) }})
 	must(t, err)
+	pageURL := fmt.Sprintf("http://127.0.0.1:%d", app.HTTPAddr.(*net.TCPAddr).Port)
+	// Known only now that the page listens: the first tick may run already.
+	app.Env.mu.Lock()
+	if p.PublicURL == "" {
+		p.PublicURL = pageURL
+	}
+	app.Env.mu.Unlock()
 	ta := &testApp{t: t, app: app, preset: p, clock: clock, logs: logs,
 		mcpURL:  fmt.Sprintf("http://127.0.0.1:%d/mcp", app.MCPAddr.(*net.TCPAddr).Port),
-		pageURL: fmt.Sprintf("http://127.0.0.1:%d", httpPort)}
+		pageURL: pageURL}
 	t.Cleanup(ta.stop)
 	return ta
 }

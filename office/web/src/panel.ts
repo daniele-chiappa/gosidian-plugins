@@ -3,7 +3,7 @@
 
 import type { Lang } from './i18n';
 import { amount, integer, money, t } from './i18n';
-import type { AgentNote, NoteKind, Role, RoleNote, RoleState, Team, TeamView } from './model';
+import type { AgentNote, NoteKind, Role, RoleNote, RoleState, SubAgent, Team, TeamView } from './model';
 import { roomOf, stateOf } from './model';
 import { stateLabel } from './states';
 import { ROLE_COLORS } from './layout';
@@ -35,6 +35,18 @@ export interface PanelNote {
   label: string;
 }
 
+// PanelSubAgent is a sub-agent of the role, to open by its path.
+export interface PanelSubAgent {
+  path: string;
+  title: string;
+  missing: boolean;
+  notAgent: boolean;
+  // What the role's run would say of it, in the server's words.
+  problems: string[];
+  // The button's accessible name.
+  label: string;
+}
+
 export interface PanelModel {
   // A room of the team, not a role: no agent note.
   room: boolean;
@@ -48,6 +60,10 @@ export interface PanelModel {
   agent: (AgentNote & { label: string }) | null;
   // The guides and skills its agent receives, in their order.
   notes: PanelNote[];
+  // The sub-agents its agent may hand work to, and what its run would say
+  // of all of them.
+  subAgents: PanelSubAgent[];
+  subAgentProblems: string[];
   // Today's spend in words; null with the pipelines off.
   spent: string | null;
 }
@@ -117,6 +133,12 @@ function blockNotes(team: Team, r: Role): RoleNote[] {
   return out;
 }
 
+// blockSubAgent is a sub-agent as the block names it, for a server that does
+// not say them.
+function blockSubAgent(path: string): SubAgent {
+  return { path, title: path.replace(/^.*\//, '').replace(/\.md$/, ''), missing: false, not_agent: false, problems: [] };
+}
+
 // roomPanel is the panel of a room: its team, its roles and
 // their states, their open tasks, the note that opens its own office.
 function roomPanel(view: TeamView, name: string, lang: Lang): PanelModel | null {
@@ -164,6 +186,8 @@ function roomPanel(view: TeamView, name: string, lang: Lang): PanelModel | null 
     tasks,
     agent: null,
     notes,
+    subAgents: [],
+    subAgentProblems: [],
     spent,
   };
 }
@@ -193,6 +217,17 @@ export function panelModel(view: TeamView, name: string, lang: Lang): PanelModel
     const title = note.title || note.path;
     agent = { ...note, title, label: t(lang, 'openAgent', { title }) + (note.missing ? ` (${t(lang, 'missing')})` : '') };
   }
+  const named = live?.sub_agents ?? [];
+  const subAgents: PanelSubAgent[] = (named.length > 0 ? named : r.agents.map(blockSubAgent)).map((a) => {
+    const title = a.title || a.path;
+    let label = t(lang, 'openAgent', { title });
+    if (a.missing) {
+      label += ` (${t(lang, 'missing')})`;
+    } else if (a.not_agent) {
+      label += ` (${t(lang, 'notAgent')})`;
+    }
+    return { path: a.path, title, missing: a.missing, notAgent: a.not_agent, problems: a.problems, label };
+  });
   const given = live?.notes ?? [];
   const notes: PanelNote[] = (given.length > 0 ? given : blockNotes(team, r)).map((n) => {
     const title = n.title || n.path;
@@ -225,6 +260,8 @@ export function panelModel(view: TeamView, name: string, lang: Lang): PanelModel
     tasks,
     agent,
     notes,
+    subAgents,
+    subAgentProblems: live?.sub_agent_problems ?? [],
     spent,
   };
 }

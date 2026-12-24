@@ -25,14 +25,17 @@ only serves files, and holds no credentials of gosidian's.
 It needs gosidian 2.168.0 or later, whose windows speak the bridge
 `office/1` and which serves `GET /api/v1/fleet/teams/<path>`; to change a
 team on the map, gosidian 2.170.0 or later, which takes `POST` on it and
-keeps the draft.
+keeps the draft. What is wrong with a role's sub-agents, and the project's
+agent notes to choose them from, come from gosidian 2.196.0 or later:
+with an earlier one the page shows and unticks those the role
+names.
 
 ## Running it
 
 ```yaml
 services:
   gosidian-office:
-    image: ghcr.io/daniele-chiappa/gosidian-office:0.1.5
+    image: ghcr.io/daniele-chiappa/gosidian-office:0.2.0
     restart: unless-stopped
     read_only: true
     mem_limit: 64m
@@ -120,7 +123,10 @@ Every answer has `X-Content-Type-Options: nosniff` and
   plugins' tools with those not exposed in the project, approve, review,
   checks and preview, its limits), its open tasks, each a button
   that asks the window to open it, its agent note, marked when it is
-  missing, and its profile and the guides and skills its agent receives,
+  missing, its sub-agents, each a button too, with what gosidian says is
+  wrong with them (a note that is missing or no agent, an executor that
+  takes none, tools it does not give, a guide that does not fit), and its
+  profile and the guides and skills its agent receives,
   when the server says them, each a button too, marked when it is missing
   or no skill.
 - **The 3D**: the same office seen by a perspective camera that
@@ -152,7 +158,8 @@ Every answer has `X-Content-Type-Options: nosniff` and
   role with open tasks and says which), its profile, executor, model,
   effort, access, review, delegations (ticked; or a role dragged onto
   another), the folders it writes, its plugins' tools (every one of the
-  project, none, these), its skills and guide, each value its profile
+  project, none, these), its skills, its sub-agents (the project's agent
+  notes, ticked, with the same words below each) and guide, each value its profile
   gives said as such, with **Use the profile's** for one the role
   overrides; **Take the role away** after a second press. Each change is
   one op over the bridge; the window answers with the team as the draft

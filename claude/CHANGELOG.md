@@ -4,6 +4,47 @@ The changes of the `claude` plugin, newest first. A tag `claude/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-claude:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.6.0] — 2026-12-24
+
+The manifest changes: `run` takes `agents` and gives it back, `version`
+gives `update_failed` and `failed_update`, and its SHA is another, to
+accept.
+
+### Added
+- **Sub-agents** (`run`'s `agents`): the agent may hand pieces of the work
+  to agents with a context of their own. gosidian writes them from the
+  agent notes a team's role names. A sub-agent has never more than the
+  step: its tools within the step's, the same MCP token, the step's model;
+  its time, tokens and cost count in the step's. The output's `agents` says
+  the tools each had and how many times it was started. Their definitions
+  stay outside the repository, whose `.claude/agents` is neither changed
+  nor read. They need Claude Code 2.1.281 or later.
+- **An update of Claude Code that fails is told, and tried again**: the
+  plugin stays on the version it has and the steps run as before.
+  `<agent>.version` gives `update_failed` and `failed_update`: what failed
+  (the update, or only the check of the registry), why in one line, since
+  when, the tries and the next one. The plugin tries the same update again a
+  minute later, then after twice the time each try, up to
+  `CLAUDE_RETRY_MAX_MINUTES` (new, 60; the first install, the only one it
+  tried again before, waited 30 at most). The failure is in the volume, so a
+  restart goes on from it.
+
+### Changed
+- With no version installed a step is refused at once, with the reason and
+  the time of the next try, instead of downloading again for each step;
+  gosidian keeps a team's task waiting until then, and tells the team.
+- A version or a tag the registry does not have fails `update` as before,
+  with a plainer message, and is not tried again.
+
+### Fixed
+- The reason of an install that failed is npm's own line (the code and what
+  it says), not the last lines of its output, and no longer hidden when the
+  package that failed is the platform's binary, optional for npm: a corrupt
+  or cut download said only "no native binary".
+- What an install left halfway when the container stopped is removed at the
+  start, and a version counts as installed only when it is whole.
+- A full disk while the plugin writes its state leaves no temporary file.
+
 ## [0.5.1] — 2026-12-22
 
 ### Security

@@ -86,6 +86,27 @@ describe('panelModel', () => {
     ]);
   });
 
+  it('lists the sub-agents, with what the server says of them', () => {
+    const raw = structuredClone(demo) as { roles: Record<string, { sub_agents?: unknown[]; sub_agent_problems?: string[] }> };
+    raw.roles.revisione.sub_agents = [
+      { path: 'esempio/agents/lettore.md', title: 'Chi legge', problems: ['goes without the guide'] },
+      { path: 'esempio/agents/no.md', title: 'no', missing: true },
+      { path: 'esempio/regole.md', title: 'Le regole', not_agent: true },
+    ];
+    raw.roles.revisione.sub_agent_problems = ['its executor takes none'];
+    const m = panelModel(viewOf(raw), 'revisione', 'en');
+    expect(m?.subAgentProblems).toEqual(['its executor takes none']);
+    expect(m?.subAgents.map((a) => [a.path, a.label, a.problems])).toEqual([
+      ['esempio/agents/lettore.md', 'Open the agent note Chi legge', ['goes without the guide']],
+      ['esempio/agents/no.md', 'Open the agent note no (missing)', []],
+      ['esempio/regole.md', 'Open the agent note Le regole (not an agent)', []],
+    ]);
+    // A server that does not say them: the block's. A role without: none.
+    delete raw.roles.revisione.sub_agents;
+    expect(panelModel(viewOf(raw), 'revisione', 'it')?.subAgents.map((a) => a.title)).toEqual(['lettore', 'prove']);
+    expect(panelModel(viewOf(demo), 'ricerca', 'it')?.subAgents).toEqual([]);
+  });
+
   it('lists the open tasks, each to open by its path', () => {
     const m = panelModel(viewOf(demo), 'revisione', 'it');
     expect(m?.tasks).toEqual([{

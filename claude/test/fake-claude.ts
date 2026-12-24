@@ -17,6 +17,11 @@
 // the session's earlier prompts, and bloat adds that many bytes. A resumed
 // session's result counts the whole session, as 2.1.353's does: its cost
 // and usage are those of every step so far.
+// With --agents (a file, as 2.1.281 reads in print mode) the scenario's
+// agents names those it starts, each a call of the Agent tool, a request
+// and a message of its own, whose cost and tokens the result's
+// total_cost_usd and modelUsage count and its usage does not (Claude Code's
+// documentation, cost-tracking).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -122,6 +127,24 @@ if (sc.background && r.ok) {
   });
   await b.text();
 }
+// The sub-agents the scenario starts: one that is not defined ends the run.
+const defs: Record<string, any> = opt("--agents") ? JSON.parse(fs.readFileSync(opt("--agents")!, "utf8")) : {};
+const started: string[] = sc.agents ?? [];
+for (const [i, name] of started.entries()) {
+  if (!defs[name]) {
+    process.stderr.write(`Agent type '${name}' not found. Available agents: ${Object.keys(defs).join(", ")}\n`);
+    process.exit(1);
+  }
+  out({ type: "assistant", message: { id: `msg_a${i}`, type: "message", role: "assistant", model, content: [{ type: "tool_use", id: `toolu_a${i}`, name: "Agent", input: { description: "work", prompt: "do it", subagent_type: name, model: "opus" } }] }, parent_tool_use_id: null });
+  const a = await fetch(`${process.env.ANTHROPIC_BASE_URL}/v1/messages?beta=true`, {
+    method: "POST",
+    headers: { "x-api-key": process.env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ ...body, model: process.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE === "1" ? model : "claude-opus-5-5", system: defs[name].prompt }),
+  });
+  await a.text();
+  out({ type: "assistant", message: { id: `msg_s${i}`, type: "message", role: "assistant", model, content: [{ type: "tool_use", id: `toolu_s${i}`, name: "Read", input: {} }, { type: "text", text: "a sub-agent's words" }] }, parent_tool_use_id: `toolu_a${i}` });
+}
+const all = 1 + started.length;
 const steps = 1 + earlier.length;
 const result = (o: Record<string, unknown>) => ({
   type: "result",
@@ -129,9 +152,9 @@ const result = (o: Record<string, unknown>) => ({
   is_error: false,
   num_turns: sc.turns ?? 1,
   result: sc.text ?? "ok",
-  total_cost_usd: Number((0.0123 * steps).toFixed(6)),
+  total_cost_usd: Number((0.0123 * steps * all).toFixed(6)),
   usage: { input_tokens: 100 * steps, output_tokens: 5 * steps, cache_read_input_tokens: 1000 * steps, cache_creation_input_tokens: 50 * steps },
-  modelUsage: { [model]: { inputTokens: 100, outputTokens: 5, cacheReadInputTokens: 1000, cacheCreationInputTokens: 50, costUSD: 0.0123 } },
+  modelUsage: { [model]: { inputTokens: 100 * all, outputTokens: 5 * all, cacheReadInputTokens: 1000 * all, cacheCreationInputTokens: 50 * all, costUSD: 0.0123 * all } },
   permission_denials: sc.denials ?? [],
   terminal_reason: "completed",
   stop_reason: sc.stop_reason ?? "end_turn",
@@ -157,6 +180,7 @@ if (sc.env) {
     cwd_mode: fs.statSync(".").mode & 0o7777,
     system: fs.readFileSync((opt("--append-system-prompt-file") ?? opt("--system-prompt-file"))!, "utf8"),
     in: fs.readdirSync("in"),
+    agents: defs,
     ...(fs.existsSync(gitconfig) ? { gitconfig: fs.readFileSync(gitconfig, "utf8") } : {}),
   }));
 }

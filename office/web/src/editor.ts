@@ -6,8 +6,8 @@
 
 import type { Outgoing } from './bridge';
 import { discard as discardMsg, edit as editMsg, editing as editingMsg, undo as undoMsg } from './bridge';
-import type { Draft, EditField, Op, Palette } from './draft';
-import { blockLines, fromProfile, listOf, nameProblem, newName, own, problemsOf, profileOf, resetOp, setOp } from './draft';
+import type { Draft, EditField, Op, Palette, PaletteNote } from './draft';
+import { blockLines, fromProfile, gives, listOf, nameProblem, newName, own, problemsOf, profileOf, resetOp, setOp } from './draft';
 import type { Lang } from './i18n';
 import { t } from './i18n';
 import type { Role, TeamView } from './model';
@@ -427,11 +427,10 @@ function profileBits(host: EditorHost, role: Role, f: EditField): HTMLElement[] 
   }
   const live = view.roles.get(role.name);
   const prof = profileOf(d.palette, role);
-  const has = prof !== null && Object.prototype.hasOwnProperty.call(prof.fields, f);
   if (fromProfile(d.palette, role, live, f)) {
     return [el('span', 'muted from', t(lang, 'fromProfile'))];
   }
-  if (has && own(live, f)) {
+  if (gives(prof, f) && own(live, f)) {
     const b = el('button', 'small', t(lang, 'useProfile'));
     b.type = 'button';
     b.addEventListener('click', () => change(host, resetOp(role, f)));
@@ -474,6 +473,13 @@ function listField(host: EditorHost, role: Role, f: 'writes', value: string[]): 
   return row(t(lang, `field.${f}`), input, profileBits(host, role, f));
 }
 
+// choices are the notes to tick: those the server offers, and those the role
+// names beside them.
+function choices(offered: PaletteNote[], named: string[]): PaletteNote[] {
+  const others = named.filter((p) => !offered.some((x) => x.path === p));
+  return [...offered, ...others.map((path) => ({ path, title: path.replace(/^.*\//, '').replace(/\.md$/, '') }))];
+}
+
 // renderRoleEdit fills box with the form of the role name.
 export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string): void {
   const view = host.view();
@@ -486,7 +492,7 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
   const team = view.team;
   const lang = host.lang();
   const live = view.roles.get(name);
-  const sig = JSON.stringify(['role', lang, name, role, live?.fields ?? null, team.roles.map((r) => r.name), team.rooms.map((r) => r.name),
+  const sig = JSON.stringify(['role', lang, name, role, live?.fields ?? null, live?.sub_agents, live?.sub_agent_problems, team.roles.map((r) => r.name), team.rooms.map((r) => r.name),
     d.palette, problemsOf(d, name), confirmRemove === name]);
   if (unchanged(box, sig)) {
     return;
@@ -577,7 +583,7 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
     const reviewBox = el('div', 'erow');
     const prv = profileOf(d.palette, role);
     reviewBox.append(check(t(lang, 'field.review'), role.review, 'role-review', (on) =>
-      change(host, setOp(role, live, 'review', on, prv !== null && Object.prototype.hasOwnProperty.call(prv.fields, 'review')))),
+      change(host, setOp(role, live, 'review', on, gives(prv, 'review')))),
     ...profileBits(host, role, 'review'));
     parts.push(reviewBox);
 
@@ -634,12 +640,7 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
       radio('some', t(lang, 'toolsSome')), toolsInput, ...profileBits(host, role, 'tools')]));
 
     // Its skills: those of the project, and those it names.
-    const skills = [...d.palette.skills];
-    for (const s of role.skills) {
-      if (!skills.some((x) => x.path === s)) {
-        skills.push({ path: s, title: s.replace(/^.*\//, '').replace(/\.md$/, '') });
-      }
-    }
+    const skills = choices(d.palette.skills, role.skills);
     if (skills.length > 0) {
       const items: HTMLElement[] = skills.map((s) => check(s.title || s.path, role.skills.includes(s.path), 'role-skill-' + s.path, (on) => {
         const next = on ? [...role.skills, s.path] : role.skills.filter((x) => x !== s.path);
@@ -647,6 +648,26 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
       }));
       items.push(...profileBits(host, role, 'skills'));
       parts.push(group(t(lang, 'field.skills'), items));
+    }
+
+    // Its sub-agents, likewise, with what its run would say of them.
+    const agents = choices(d.palette.agents, role.agents);
+    if (agents.length > 0) {
+      const items: HTMLElement[] = (live?.sub_agent_problems ?? []).map((p) => el('p', 'error', p));
+      for (const a of agents) {
+        const s = live?.sub_agents.find((x) => x.path === a.path);
+        const line = check(s?.title || a.title || a.path, role.agents.includes(a.path), 'role-agent-' + a.path, (on) => {
+          const next = on ? [...role.agents, a.path] : role.agents.filter((x) => x !== a.path);
+          change(host, setOp(role, live, 'agents', next, gives(prv, 'agents')));
+        });
+        items.push(line);
+        if (s?.missing || s?.not_agent) {
+          line.append(' ', el('span', 'tag warn', t(lang, s.missing ? 'missing' : 'notAgent')));
+        }
+        items.push(...(s?.problems ?? []).map((p) => el('p', 'error', p)));
+      }
+      items.push(...profileBits(host, role, 'agents'));
+      parts.push(group(t(lang, 'field.agents'), items));
     }
 
     parts.push(textField(host, role, 'guide', role.guide).box);

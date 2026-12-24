@@ -18,7 +18,7 @@ function team(coordinator: string, names: string[], rooms: string[] = []): Team 
     reopen_on: '', alert: [], approvers: [], guide: '', rooms: rooms.map((name) => ({ name, path: `esempio/${name}.md` })),
     roles: names.map((name) => ({
       name, agent: '', run: 'pi.run', model: '', effort: '', max_turns: 0, max_seconds: 0, max_tokens: 0, access: '', repo: '',
-      host: '', paths: [], forbid: [], checks: '', preview: '', writes: [], approve: '', review: false, guide: '', skills: [],
+      host: '', paths: [], forbid: [], checks: '', preview: '', writes: [], approve: '', review: false, guide: '', skills: [], agents: [],
       profile: '', tools: null, delegates_to: name === coordinator ? [...names.filter((n) => n !== name), ...rooms] : [],
     })),
   };

@@ -81,7 +81,7 @@ a value, which it must equal, or an object of operators:
 | `eq` | equals the value |
 | `ne` | does not equal it, or the chunk has no such key |
 | `in` | equals one of a list of values (at most `limits.max_in`, 1000) |
-| `gt`, `gte`, `lt`, `lte` | is a number greater, at least, less, at most the value; a key that is no number fails it |
+| `gt`, `gte`, `lt`, `lte` | is a number greater, at least, less, at most the value; a key that is no number fails it (a list holds, in PostgreSQL and Qdrant, when one of its numbers does) |
 
 ```json
 {"doc": "guide/pane.md", "meta": {"status": "active", "since": {"lte": 1791970000}, "kind": {"in": ["text", "table"]}}}
@@ -107,6 +107,23 @@ cuts its documents again keeps the old chunks, closed, beside the new ones.
   date `d` is `{"meta": {"since": {"lte": d}, "until": {"gt": d}}}`, for a
   search or a list. A test asked at two dates compares two states of the
   archive.
+- The [graphs](#graphs) leave the superseded chunks out unless asked.
+
+The plugin never removes a superseded chunk by itself. A caller that wants
+to calls `delete` with a filter that asks for both the status and the
+date, here the chunks superseded before 24 December 2025:
+
+```json
+{"meta": {"status": "superseded", "until": {"gte": 946684800, "lt": 1766534400}}}
+```
+
+An active chunk fails it, and so does one whose `until` is missing or is a
+text; `gte` (the year 2000) leaves out the numbers that are no date in
+seconds, 0 or 20251224. The chunks deleted cannot be made again from the
+archive, and a search at a date before the cutoff no longer finds them: it
+gives the chunks of that date still there, without saying that others are
+gone. gosidian's docs/pipelines.md has the nodes that do it after a number
+of months.
 
 ### Copying a collection
 
@@ -190,8 +207,8 @@ the ```` ```graph ```` blocks of the projects it is exposed in:
 
 | Graph | Arguments | What it shows |
 |---|---|---|
-| `chunks` | `collection`, `k` (6), `sample` (2000, at most 5000), `color` (`doc`, `level`, `parent`, `meta.<key>`), `layout` (`force`, `pca`) | a sample of the chunks, each linked to its `k` most similar; a click shows the chunk's text and opens its document when it is a note |
-| `docs` | `collection`, `k` (4), `color` (`folder`, `doc`), `layout` | a node per document, the mean of its chunks, linked to the most similar documents |
+| `chunks` | `collection`, `k` (6), `sample` (2000, at most 5000), `status` (`active`, `superseded`, `all`), `color` (`doc`, `level`, `parent`, `meta.<key>`), `layout` (`force`, `pca`) | a sample of the chunks, each linked to its `k` most similar; a click shows the chunk's text and opens its document when it is a note |
+| `docs` | `collection`, `k` (4), `status`, `color` (`folder`, `doc`), `layout` | a node per document, the mean of its chunks, linked to the most similar documents |
 
 ````markdown
 ```graph
@@ -201,6 +218,13 @@ color: doc
 mode: 3d
 ```
 ````
+
+`status` says which [versions of the chunks](#versions-of-the-chunks) a
+graph shows: `active`, the default, leaves out those whose `meta.status` is
+`superseded` (or `superato`, its Italian); a chunk with another status, or
+with none, is active. `superseded` shows only those left out, `all` both.
+The sample and its count are of the chunks shown, and so is the mean of a
+document: one whose chunks are all superseded is not in the default graph.
 
 The neighbours are computed in the plugin, from the sample's vectors.
 The force of the graph places the nodes, and keeps neighbours together;
@@ -407,7 +431,7 @@ CREATE ROLE "q_rag" LOGIN PASSWORD '…';
 ```yaml
 services:
   vec-pg:
-    image: ghcr.io/daniele-chiappa/gosidian-database:0.6.9
+    image: ghcr.io/daniele-chiappa/gosidian-database:0.7.0
     environment:
       DB_NAME: vec-pg                 # the name gosidian registers it with
       GOSIDIAN_PLUGIN_TOKEN: ${VEC_PG_TOKEN}

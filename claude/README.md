@@ -69,6 +69,7 @@ claude -p --output-format stream-json --verbose
   --disable-slash-commands --no-session-persistence   # or, with session, below:
                            # --session-id <id> or --resume <id>, --system-prompt-snapshot off
   --append-system-prompt-file <step>/system.md [--json-schema <schema>]
+  [--agents <step>/agents.json]   # with agents, and Agent among the tools
 ```
 
 - On Anthropic's endpoints `--model` is the model's id (an alias, which
@@ -108,6 +109,12 @@ claude -p --output-format stream-json --verbose
   `CLAUDE_CODE_MAX_OUTPUT_TOKENS` when the model sets `context` and
   `max_output` (Claude Code takes an id it does not know for 200K of
   context and 32K of output); `GOSIDIAN_MCP_TOKEN` with `mcp`.
+- With `agents`, also `CLAUDE_CODE_SUBAGENT_MODEL` (the step's model) and
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`,
+  `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS`, `CLAUDE_CODE_FORK_SUBAGENT=0`,
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` and
+  `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`: written from Claude Code's
+  documentation, not yet seen in a run of the real one.
 
 ## Security
 
@@ -183,7 +190,7 @@ a session is kept and resumed.
 ```yaml
 services:
   claude:
-    image: ghcr.io/daniele-chiappa/gosidian-claude:0.5.1
+    image: ghcr.io/daniele-chiappa/gosidian-claude:0.6.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${CLAUDE_PLUGIN_TOKEN:?}
@@ -471,6 +478,7 @@ agent, and a few of its own.
 | `schema` | | a JSON Schema the answer must follow (`--json-schema`) |
 | `repo` | | a repository of the preset (only with `repos`): `name`, `base` (the preset's), `branch` (`<prefix><run>-<step>`), `resume` (continue `branch`, which an earlier step pushed), `push` (true), `pr` (`true`, or `title` and `body`; a repository with `pr` in the preset) |
 | `mcp` | `none` | `read` or `write`, the preset's levels (only with `mcp`): gosidian's MCP for the step |
+| `agents` | | [sub-agents](#sub-agents) the agent may hand work to, at most 20: `name`, `description` (when to use it), `prompt`, `tools` |
 | `session` | | keep the step's session, to resume it later: `new`, or the `id` of one an earlier step of the project kept (`session.id` of its output). Only while the preset keeps sessions ([below](#sessions)) |
 
 With `session`, Claude Code keeps the step's session (`--session-id`),
@@ -508,7 +516,11 @@ Output:
   `total_cost_usd`, on Anthropic's endpoints), `prices` (the tokens the
   proxy counted at the model's prices, on the others) or `none` (a model
   without prices: 0);
-- `tools`: the calls of each tool (`{"Read": 3, "Grep": 1}`);
+- `tools`: the calls of each tool (`{"Read": 3, "Grep": 1}`), the agent's
+  own, as `turns` are: not its sub-agents';
+- `agents`, with `agents`: each sub-agent's `name`, the `tools` it had,
+  those of its `tools` `left_out` because the step does not have them, and
+  its `calls` (how many times it was started);
 - `denials`: the tool calls refused, each `tool` and its `input`;
 - `executor`: `plugin` (`gosidian-claude`), `version` (the plugin's),
   `agent` (`claude-code`), `agent_version` (the version that ran);
@@ -553,6 +565,33 @@ The node's `timeout` (5 minutes by default) must cover `max_seconds`:
   timeout: 14m
 ```
 
+#### Sub-agents
+
+With `agents` the agent may hand pieces of the work to **sub-agents**,
+each with a context of its own, which gives back only its answer
+(Claude Code's Agent tool). A team's role of gosidian names agent notes,
+and gosidian writes this setting from them
+([sub-agents](https://github.com/daniele-chiappa/gosidian/blob/main/docs/agents.md#sub-agents)).
+A sub-agent never has more than the step:
+
+- its `tools` are those of the step that it names, or all of them when it
+  names none, with gosidian's MCP as the step has it (`mcp__gosidian__*`,
+  the same token); one the step does not have is left out and said in the
+  output, and a sub-agent left with none fails the node before it starts;
+- its model is the step's, whatever its definition or the agent asks for;
+  its turns are at most `max_turns`, each time it is started;
+- its system prompt is the workspace's, the preset's `system` and its own
+  `prompt`: not the step's `system`. For a team's role gosidian writes the
+  role's guides in each `prompt`, and leaves its skills to the step's agent;
+- it starts no other, runs while the agent waits, and there are no agents
+  but these (Claude Code's own, Explore or Plan, are off);
+- its time, tokens and cost count in the step's limits and output.
+
+The definitions are a file beside the step's folder, given with
+`--agents`: a repository's own `.claude/agents` is neither changed nor
+read, and nothing of them enters the commit. They need Claude Code 2.1.281
+or later: on an older one the node says so.
+
 ### `<agent>.version`
 
 No settings. Output: `installed`, `channel` (the preset's `version`),
@@ -560,9 +599,20 @@ No settings. Output: `installed`, `channel` (the preset's `version`),
 model, from the probe of the installed version), `probed_at`,
 `effort_levels` (those its `--effort` takes), `models` (the list of an
 Anthropic endpoint, each with the effort levels it supports),
-`installed_versions`, `state`, `release_notes`. A preset without an
-Anthropic endpoint has no alias to probe and no list: `probe_skipped` says
-so.
+`installed_versions`, `state`, `release_notes`, `update_failed` and
+`failed_update`. A preset without an Anthropic endpoint has no alias to
+probe and no list: `probe_skipped` says so.
+
+`update_failed` is true while the last update failed, or while the registry
+does not answer the check for a newer version; the steps run all the same,
+on `installed`. `failed_update` (null otherwise) says:
+
+- `step`: `update` (the download, the install or the probe of a version) or
+  `check` (only the question to the registry, `registry_error`);
+- `error`: why, in one line, and `since`: when it began to fail;
+- for an update, the `version`, the `tries` so far, `last_try` and
+  `next_try`, which the plugin makes by itself
+  ([when an update fails](#when-an-update-fails)).
 
 ### `<agent>.update`
 
@@ -585,6 +635,25 @@ Output: `old_version`, `new_version`, `current`, `switched`,
 `old_aliases`, `new_aliases`, `changed` (the aliases that now resolve to
 another model), `release_notes` (Claude Code's changelog),
 `installed_versions`.
+
+#### When an update fails
+
+The network is down, the registry refuses, a package does not match its
+checksum, the disk is full, the new version does not start or does not pass
+its probe: the node fails and says why, what was downloaded goes, and **the
+version in use stays**; the steps run on it as before. The plugin tries the
+same update again (the same `version` and `switch`) a minute later, then
+after twice the time each try, up to `CLAUDE_RETRY_MAX_MINUTES` (60), until
+one works; an `update` that a pipeline or a person runs meanwhile is made at
+once, and takes its place. `<agent>.version` says what fails and since when.
+A restart of the container does not lose it: the failure is in the volume,
+with the next try. A `version` the registry does not have is a mistake of
+the call: the node fails, and nothing is tried again.
+
+Only when **no version is installed** (the first start) are the steps
+refused: at once, with the reason, since when, and the time of the next try.
+gosidian keeps a task of a team's waiting until that time and tells the
+team, as for a provider's limit; `update` tries at once.
 
 ### The update request
 
@@ -637,7 +706,18 @@ nodes:
 ```
 
 A version that fails its probe is never put in use: the step fails and
-says why.
+says why. An update that keeps failing stops no step, so nobody notices
+unless the pipeline says it, for example with the `notify` plugin:
+
+```yaml
+  - id: tell
+    use: notify.send
+    when: "{{ check.update_failed }}"
+    with:
+      to: ["#team/agents"]
+      title: "Claude Code does not update"
+      text: "On {{ check.installed }}, since {{ check.failed_update.since }}: {{ check.failed_update.error }}"
+```
 
 ### `<agent>.usage`
 
@@ -722,6 +802,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 | `CLAUDE_PRESET` | `/etc/gosidian-claude/preset.yaml` | the preset |
 | `CLAUDE_VERSIONS_DIR` | `/var/lib/gosidian-claude` | the versions of Claude Code (a volume) |
 | `CLAUDE_KEEP_VERSIONS` | 3 | versions kept installed |
+| `CLAUDE_RETRY_MAX_MINUTES` | 60 | the longest wait before an update that failed is tried again (at least 1, at most 34560) |
 | `CLAUDE_KEEP_STEPS` | 200 | the last steps `usage` can give, kept in the volume |
 | `CLAUDE_NPM_REGISTRY` | `https://registry.npmjs.org` | where Claude Code comes from |
 | `CLAUDE_WORKERS` | 1 | steps at once (at most 8 as root, a user each), the `max_concurrent` of `run` in the manifest: gosidian queues the others. Another number is another manifest, to accept again |
@@ -732,14 +813,14 @@ delete leaves the merge or the close as it is, and `note` says why.
 | `PORT` | 8000 | MCP at `/mcp`, `GET /health` without a token |
 
 `/health` says the version in use (`claude_code`) and what the store is
-doing (`state`). An install that fails at the start (no network, a registry
-down) is tried again a minute later, then less often; a step that comes
-meanwhile waits for an install in progress, and fails with its reason.
+doing (`state`), and with no version installed why (`error`). A step that
+comes during the first install waits for it; after one that failed it is
+refused until the next works ([when an update fails](#when-an-update-fails)).
 
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.5.1 --build-context kit=agent-kit -t gosidian-claude:0.5.1 claude/
+docker build --build-arg VERSION=0.6.0 --build-context kit=agent-kit -t gosidian-claude:0.6.0 claude/
 claude/scripts/test.sh               # types and tests, in the image's Node
 claude/scripts/separation-test.sh    # the image as in production: users, secrets, links, leftovers
 TOKEN_FILE=… claude/scripts/smoke-test.sh   # the real Claude Code and API: install, probe, run, version, usage

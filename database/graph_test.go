@@ -138,3 +138,67 @@ func TestGraph(t *testing.T) {
 		})
 	}
 }
+
+// TestGraph_Status: a graph shows the active chunks unless asked for the
+// superseded ones too; a chunk without a status is active.
+func TestGraph_Status(t *testing.T) {
+	for _, b := range backends(t) {
+		t.Run(b.name, func(t *testing.T) {
+			p, _ := testPlugin(t, b, QueryOff)
+			proj := uniq("stati")
+			ctx := context.Background()
+			chunks := []any{}
+			for _, c := range []struct {
+				id, doc string
+				meta    map[string]any
+			}{
+				{"plain", "guide/bread.md", nil},
+				{"other", "guide/bread.md", map[string]any{"status": "in review"}},
+				{"active", "guide/bread.md", map[string]any{"status": "active"}},
+				{"closed", "guide/bread.md", map[string]any{"status": "superseded"}},
+				{"chiuso", "guide/basil.md", map[string]any{"status": "superato"}},
+			} {
+				chunks = append(chunks, map[string]any{"id": c.id, "text": "Knead the dough, version " + c.id, "doc": c.doc, "meta": c.meta})
+			}
+			call(t, p, "upsert", proj, map[string]any{"collection": "pezzi", "chunks": chunks}, "")
+			t.Cleanup(func() { _ = p.store.Drop(context.Background(), proj, "pezzi") })
+			for _, tc := range []struct{ graph, status, want string }{
+				{"chunks", "", "active other plain"},
+				{"chunks", "active", "active other plain"},
+				{"chunks", "superseded", "chiuso closed"},
+				{"chunks", "all", "active chiuso closed other plain"},
+				{"docs", "", "doc:guide/bread.md"},
+				{"docs", "superseded", "doc:guide/basil.md doc:guide/bread.md"},
+				{"docs", "all", "doc:guide/basil.md doc:guide/bread.md"},
+			} {
+				with := map[string]any{"collection": "pezzi"}
+				if tc.status != "" {
+					with["status"] = tc.status
+				}
+				g, err := p.graph(ctx, proj, tc.graph, with)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ids []string
+				for _, n := range g.Nodes {
+					ids = append(ids, n.ID)
+				}
+				sort.Strings(ids)
+				if got := strings.Join(ids, " "); got != tc.want || g.Stats.Truncated {
+					t.Errorf("%s, status %q: %s (%+v), want %s", tc.graph, tc.status, got, g.Stats, tc.want)
+				}
+			}
+			// A document is the mean of the chunks shown, and a sample is drawn
+			// and counted among them.
+			if g, _ := p.graph(ctx, proj, "docs", map[string]any{"collection": "pezzi"}); !strings.Contains(g.Nodes[0].Text, "3 chunks") {
+				t.Errorf("the document of the active chunks: %q", g.Nodes[0].Text)
+			}
+			if g, _ := p.graph(ctx, proj, "chunks", map[string]any{"collection": "pezzi", "sample": float64(2)}); len(g.Nodes) != 2 || !strings.Contains(g.Stats.Filter, "2 chunks of 3") {
+				t.Errorf("a sample of the active chunks: %+v", g)
+			}
+			if _, err := p.graph(ctx, proj, "chunks", map[string]any{"collection": "pezzi", "status": "old"}); err == nil {
+				t.Error("an unknown status accepted")
+			}
+		})
+	}
+}

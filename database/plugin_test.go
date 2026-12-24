@@ -220,6 +220,68 @@ func TestPlugin(t *testing.T) {
 	}
 }
 
+// TestPlugin_PruneFilter: the filter the README gives to remove the chunks
+// superseded before a date removes those only: not an active one, nor one
+// whose date is missing, no number, or no date in seconds; not another
+// collection's or project's.
+func TestPlugin_PruneFilter(t *testing.T) {
+	const cutoff = 1735000000
+	for _, b := range backends(t) {
+		t.Run(b.name, func(t *testing.T) {
+			p, _ := testPlugin(t, b, QueryOff)
+			proj, other := uniq("sfoltire"), uniq("altro")
+			chunks := []any{}
+			for id, meta := range map[string]map[string]any{
+				"old":          {"status": "superseded", "until": cutoff - 1},
+				"oldest":       {"status": "superseded", "until": 946684800},
+				"on the day":   {"status": "superseded", "until": cutoff},
+				"recent":       {"status": "superseded", "until": cutoff + 1},
+				"active":       {"status": "active", "until": 253402300799},
+				"active, old":  {"status": "active", "until": cutoff - 1},
+				"no status":    {"until": cutoff - 1},
+				"no meta":      nil,
+				"no until":     {"status": "superseded"},
+				"until null":   {"status": "superseded", "until": nil},
+				"a text":       {"status": "superseded", "until": "2020-01-01"},
+				"digits":       {"status": "superseded", "until": "1600000000"},
+				"a boolean":    {"status": "superseded", "until": true},
+				"zero":         {"status": "superseded", "until": 0},
+				"negative":     {"status": "superseded", "until": -86400},
+				"a day number": {"status": "superseded", "until": 20200101},
+				"milliseconds": {"status": "superseded", "until": 1600000000000},
+			} {
+				chunks = append(chunks, map[string]any{"id": id, "text": "Knead the dough, " + id, "doc": "guide/bread.md", "meta": meta})
+			}
+			for _, at := range [][2]string{{proj, "pezzi"}, {proj, "copia"}, {other, "pezzi"}} {
+				call(t, p, "upsert", at[0], map[string]any{"collection": at[1], "chunks": chunks}, "")
+				t.Cleanup(func() { _ = p.store.Drop(context.Background(), at[0], at[1]) })
+			}
+			prune := map[string]any{"collection": "pezzi", "filter": map[string]any{"meta": map[string]any{
+				"status": "superseded", "until": map[string]any{"gte": float64(946684800), "lt": float64(cutoff)}}}}
+			for _, want := range []float64{2, 0} {
+				if out := call(t, p, "delete", proj, prune, ""); out["deleted"] != want {
+					t.Fatalf("deleted %v, want %v", out["deleted"], want)
+				}
+			}
+			left := map[string]bool{}
+			for _, ch := range call(t, p, "list", proj, map[string]any{"collection": "pezzi"}, "")["chunks"].([]any) {
+				left[ch.(map[string]any)["id"].(string)] = true
+			}
+			if len(left) != len(chunks)-2 || left["old"] || left["oldest"] {
+				t.Errorf("left: %v", left)
+			}
+			for _, at := range [][2]string{{proj, "copia"}, {other, "pezzi"}} {
+				if out := call(t, p, "list", at[0], map[string]any{"collection": at[1]}, ""); out["total"] != float64(len(chunks)) {
+					t.Errorf("%v: %v chunks left, want %d", at, out["total"], len(chunks))
+				}
+			}
+			// A cutoff that is not there deletes nothing.
+			prune["filter"] = map[string]any{"meta": map[string]any{"status": "superseded", "until": map[string]any{"lt": nil}}}
+			call(t, p, "delete", proj, prune, "a number")
+		})
+	}
+}
+
 // TestPlugin_Versions: an upsert keeps the embeddings of the chunks whose
 // text and title are stored as they are; list pages a filter; update
 // changes the meta in place.

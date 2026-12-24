@@ -635,18 +635,22 @@ func (s *sqliteStore) Refresh(ctx context.Context, project string, c Collection,
 	return tx.Commit()
 }
 
-func (s *sqliteStore) Sample(ctx context.Context, project string, c Collection, limit int) ([]Chunk, int64, error) {
+func (s *sqliteStore) Sample(ctx context.Context, project string, c Collection, f Filter, limit int) ([]Chunk, int64, error) {
 	db, err := s.db(ctx, project)
 	if err != nil {
 		return nil, 0, err
 	}
-	var total int64
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+sqliteIdent(c.Name)).Scan(&total); err != nil {
+	total, err := s.Count(ctx, project, c, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	where, args, err := sqliteWhere(f, nil)
+	if err != nil {
 		return nil, 0, err
 	}
 	// A hash of the rowid orders the chunks at random, the same way each time.
 	rows, err := db.QueryContext(ctx, `SELECT id, coalesce(doc, ''), coalesce(parent, ''), level, coalesce(title, ''), substr(text, 1, 600), meta, updated, embedding
-		FROM `+sqliteIdent(c.Name)+` ORDER BY (rowid * 1103515245 + 12345) % 2147483648 LIMIT ?`, limit)
+		FROM `+sqliteIdent(c.Name)+where+` ORDER BY (rowid * 1103515245 + 12345) % 2147483648 LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, 0, err
 	}

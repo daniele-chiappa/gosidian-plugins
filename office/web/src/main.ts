@@ -196,6 +196,7 @@ function applyStaticText(): void {
   $('panel-fields-title').textContent = t(lang, 'roleFields');
   $('panel-tasks-title').textContent = t(lang, 'tasks');
   $('panel-agent-title').textContent = t(lang, 'agentNote');
+  $('panel-subagents-title').textContent = t(lang, 'field.agents');
   $('panel-notes-title').textContent = t(lang, 'roleNotes');
   labelsBox.setAttribute('aria-label', t(lang, 'roles'));
   listItems.setAttribute('aria-label', t(lang, 'roles'));
@@ -691,12 +692,21 @@ function renderTeamPanel(): void {
   $('panel-title').textContent = t(lang, 'teamPanel');
   $('panel-state').replaceChildren();
   $('panel-spent').hidden = true;
-  for (const id of ['panel-fields-title', 'panel-fields', 'panel-tasks-title', 'panel-tasks', 'panel-agent-title', 'panel-agent', 'panel-notes-title', 'panel-notes']) {
+  for (const id of ['panel-fields-title', 'panel-fields', 'panel-tasks-title', 'panel-tasks', 'panel-agent-title', 'panel-agent', 'panel-subagents-title', 'panel-subagents', 'panel-notes-title', 'panel-notes']) {
     $(id).hidden = true;
   }
   const box = $('panel-edit');
   box.hidden = false;
   renderTeamEdit(box, host);
+}
+
+// noteButton opens a note in gosidian's window.
+function noteButton(n: { path: string; title: string; label: string }): HTMLButtonElement {
+  const b = el('button', 'link', n.title);
+  b.type = 'button';
+  b.setAttribute('aria-label', n.label);
+  b.addEventListener('click', () => send(openMsg(n.path)));
+  return b;
 }
 
 function renderPanel(): void {
@@ -770,12 +780,7 @@ function renderPanel(): void {
   }
   for (const task of m.tasks) {
     const li = el('li');
-    const b = el('button', 'link');
-    b.type = 'button';
-    b.textContent = task.title;
-    b.setAttribute('aria-label', task.label);
-    b.addEventListener('click', () => send(openMsg(task.path)));
-    li.appendChild(b);
+    li.appendChild(noteButton(task));
     const meta = el('span', 'muted', task.status);
     if (task.waits !== '') {
       meta.append(' · ' + t(lang, 'waits', { why: task.waits }));
@@ -791,17 +796,31 @@ function renderPanel(): void {
   $('panel-agent-title').hidden = m.room;
   if (m.agent) {
     const a = m.agent;
-    const b = el('button', 'link');
-    b.type = 'button';
-    b.textContent = a.title;
-    b.setAttribute('aria-label', a.label);
-    b.addEventListener('click', () => send(openMsg(a.path)));
-    agent.appendChild(b);
+    agent.appendChild(noteButton(a));
     if (a.missing) {
       agent.append(' ', el('span', 'tag warn', t(lang, 'missing')));
     }
   } else {
     agent.appendChild(el('span', 'muted', '—'));
+  }
+
+  // The sub-agents, only for a role that has some; while the team is edited
+  // the form shows them.
+  const subs = $('panel-subagents');
+  subs.replaceChildren();
+  subs.hidden = m.subAgents.length === 0 || editing;
+  $('panel-subagents-title').hidden = subs.hidden;
+  for (const why of m.subAgentProblems) {
+    subs.appendChild(el('li', 'error', why));
+  }
+  for (const a of m.subAgents) {
+    const li = el('li');
+    li.append(noteButton(a));
+    if (a.missing || a.notAgent) {
+      li.append(' ', el('span', 'tag warn', t(lang, a.missing ? 'missing' : 'notAgent')));
+    }
+    li.append(...a.problems.map((p) => el('div', 'error', p)));
+    subs.appendChild(li);
   }
 
   // The guides and skills, only for a role that has some.
@@ -811,12 +830,7 @@ function renderPanel(): void {
   $('panel-notes-title').hidden = m.notes.length === 0;
   for (const n of m.notes) {
     const li = el('li');
-    const b = el('button', 'link');
-    b.type = 'button';
-    b.textContent = n.title;
-    b.setAttribute('aria-label', n.label);
-    b.addEventListener('click', () => send(openMsg(n.path)));
-    li.append(b, ' ', el('span', 'muted', n.kindLabel));
+    li.append(noteButton(n), ' ', el('span', 'muted', n.kindLabel));
     if (n.missing) {
       li.append(' ', el('span', 'tag warn', t(lang, 'missing')));
     } else if (n.notSkill) {

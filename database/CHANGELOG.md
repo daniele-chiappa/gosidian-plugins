@@ -4,6 +4,26 @@ The changes of the `database` plugin, newest first. A tag
 `database/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-database:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.7.0] — 2026-12-24
+
+The manifest changes (the graphs' new option): gosidian asks to accept it.
+
+### Added
+- **`status` in the graphs** `chunks` and `docs`: `active` (the default),
+  `superseded` or `all`, for an archive that keeps the old
+  [versions of the chunks](README.md#versions-of-the-chunks).
+
+### Changed
+- **The graphs show only the active chunks** unless `status` asks for the
+  others: a chunk whose `meta.status` is `superseded` or `superato` is left
+  out. A chunk with another status, or with none, shows as before, and so
+  does an archive without versions. A graph saved without `status` takes the
+  default; `status: all` draws it as it was.
+
+### Documentation
+- The README gives the filter that removes the chunks superseded before a
+  date, and says what a search at a date gives after it.
+
 ## [0.6.9] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

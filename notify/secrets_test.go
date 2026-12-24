@@ -10,7 +10,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,11 +117,9 @@ func TestNoSecretAnywhere(t *testing.T) {
 
 func TestAChannelThatCannotBeReached(t *testing.T) {
 	f := newFakes(t)
-	// A port nothing listens on any more.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	// A port nothing listens on, and out of the range the system gives to
+	// other tests.
+	const port = 1
 	text := presetText(t, f, "")
 	text = strings.Replace(text, `api_url: "`+f.tg.URL+`"`, `api_url: "http://127.0.0.1:`+itoa(port)+`"`, 1)
 	text = strings.Replace(text, `server: "`+f.ntfy.URL+`"`, `server: "http://127.0.0.1:`+itoa(port)+`"`, 1)

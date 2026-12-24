@@ -5,6 +5,9 @@
 // result event with the answer, the usage, the cost, the stop reason and
 // the denied tool calls.
 
+// AGENT_TOOL is Claude Code's tool that starts a sub-agent.
+export const AGENT_TOOL = "Agent";
+
 // Lines splits a byte stream into its LF-terminated records.
 export class Lines {
   private buf = "";
@@ -79,6 +82,8 @@ export class StreamState {
   // tools counts the calls of each tool: the tool_use blocks of the
   // assistant's messages, each once.
   tools: Record<string, number> = {};
+  // agents counts the sub-agents it started, by name.
+  agents: Record<string, number> = {};
   private calls = new Set<string>();
 
   feed(ev: any): void {
@@ -115,6 +120,10 @@ export class StreamState {
           if (callId) this.calls.add(callId);
           const name = String(c.name ?? "");
           this.tools[name] = (this.tools[name] ?? 0) + 1;
+          if (name === AGENT_TOOL) {
+            const agent = String(c.input?.subagent_type ?? "");
+            this.agents[agent] = (this.agents[agent] ?? 0) + 1;
+          }
         }
         break;
       }

@@ -4,6 +4,14 @@ The changes of the `notify` plugin, newest first. A tag `notify/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-notify:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.4.1] — 2026-12-24
+
+### Fixed
+- The plugin's own tests, which failed now and then with `address already in
+  use` when several ran at once: the reply page takes a free port itself, as
+  the MCP one did, instead of one chosen before and freed. Nothing changes
+  in the plugin.
+
 ## [0.4.0] — 2026-12-19
 
 `send` may leave out the people it does not know, for the people a

@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import os from "node:os";
-import { PACKAGE, helpFlags, type Installer, type Registry } from "./versions.ts";
+import { NoSuchVersion, PACKAGE, helpFlags, type Installer, type Registry } from "./versions.ts";
+import { redact } from "./kit/git.ts";
 import { signalGroup } from "./kit/signal.ts";
 
 export const NPM_REGISTRY = "https://registry.npmjs.org";
@@ -18,13 +19,33 @@ export class NpmRegistry implements Registry {
   }
 
   async distTags(): Promise<Record<string, string>> {
-    const r = await fetch(`${this.url}/-/package/${PACKAGE}/dist-tags`, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
+    let r: Response;
+    try {
+      r = await fetch(`${this.url}/-/package/${PACKAGE}/dist-tags`, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
+    } catch (e) {
+      // fetch says only "fetch failed": the network's reason is its cause.
+      const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+      throw new Error(`the npm registry did not answer: ${cause?.code || cause?.message || (e as Error).message}`);
+    }
     if (!r.ok) throw new Error(`the npm registry answered ${r.status}`);
-    const tags = await r.json();
+    const tags = await r.json().catch(() => null);
     if (!tags || typeof tags !== "object") throw new Error("the npm registry gave no dist-tags");
     return tags as Record<string, string>;
   }
 }
+
+// npmReason is why npm failed, in one line: its error's code and first
+// line, without the log's path, the stack and the advice.
+export function npmReason(stderr: string): { code: string; text: string } {
+  const lines = stderr.split("\n").map((l) => l.replace(/^npm (error|ERR!)( (network|notarget|nospc|\d{3})\b)?/, "").trim());
+  const code = /^code (\S+)$/m.exec(lines.join("\n"))?.[1] ?? "";
+  const said = lines.find((l) => l && !/^(code|syscall|errno|path|dest) |^A complete log|^at /.test(l)) ?? "";
+  const text = code === "EINTEGRITY" ? "a package is corrupt: it does not match the registry's checksum" : said;
+  return { code, text: redact([code, text].filter(Boolean).join(": ") || "no message").slice(0, 300) };
+}
+
+// How long one npm install may take.
+const NPM_TIMEOUT_MS = 10 * 60_000;
 
 export interface ExecResult {
   code: number | null;
@@ -128,34 +149,52 @@ export class NpmInstaller implements Installer {
     // is some hundred MB, more than a small /tmp in memory may hold.
     const tmp = fs.mkdtempSync(path.join(path.dirname(dir), ".npm-"));
     try {
-      const r = await exec(this.o.npm ?? "npm", [
-        "install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", "--no-save",
-        "--omit=dev", "--loglevel=error", `${PACKAGE}@${version}`,
-      ], {
-        env: {
-          PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
-          HOME: tmp,
-          npm_config_cache: path.join(tmp, "cache"),
-          npm_config_registry: this.o.registry ?? NPM_REGISTRY,
-          npm_config_update_notifier: "false",
-        },
-        timeoutMs: 10 * 60_000,
-      });
-      if (r.code !== 0) throw new Error(`npm install failed (${r.code}): ${tail(r.stderr || r.stdout)}`);
-      const bin = findBinary(dir);
+      await this.npm(`${PACKAGE}@${version}`, version, dir, tmp);
+      let bin = findBinary(dir);
+      if (!bin) {
+        // The platform's package is an optional dependency: npm ends well
+        // without it, and says only in its log that it failed. Installed
+        // by its name, it gives the reason, or works this time.
+        const failed = failedOptional(path.join(tmp, "cache", "_logs"));
+        if (failed) await this.npm(`${failed}@${version}`, version, dir, tmp);
+        bin = findBinary(dir);
+      }
       if (!bin) throw new Error("npm installed no native binary of Claude Code for this platform");
       fs.chmodSync(path.join(dir, bin), 0o755);
       const check = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: tmp, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
       if (this.o.checkUser) fs.chmodSync(tmp, 0o777);
       const v = await exec(path.join(dir, bin), ["--version"], { env: check, cwd: tmp, user: this.o.checkUser, timeoutMs: 60_000, umask: "000" });
       if (v.code !== 0 || !v.stdout.trim().startsWith(version)) {
-        throw new Error(`the installed binary says ${JSON.stringify(v.stdout.trim().slice(0, 80))} (${v.code}), not ${version}: ${tail(v.stderr)}`);
+        const said = [v.stdout.trim().slice(0, 80), tail(v.stderr)].filter(Boolean).join("; ") || "nothing";
+        throw new Error(`the installed binary does not start as ${version}: --version ended with ${v.code} and said ${said}`);
       }
       const h = await exec(path.join(dir, bin), ["--help"], { env: check, cwd: tmp, user: this.o.checkUser, timeoutMs: 60_000, umask: "000" });
       return { bin, effort_levels: effortLevels(h.stdout), flags: helpFlags(h.stdout) };
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  }
+
+  // npm installs a package into dir, its cache and its log in tmp.
+  private async npm(spec: string, version: string, dir: string, tmp: string): Promise<void> {
+    const r = await exec(this.o.npm ?? "npm", [
+      "install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", "--no-save",
+      "--omit=dev", "--loglevel=error", spec,
+    ], {
+      env: {
+        PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+        HOME: tmp,
+        npm_config_cache: path.join(tmp, "cache"),
+        npm_config_registry: this.o.registry ?? NPM_REGISTRY,
+        npm_config_update_notifier: "false",
+      },
+      timeoutMs: NPM_TIMEOUT_MS,
+    });
+    if (r.code === 0) return;
+    if (r.code === null) throw new Error(`npm did not end in ${NPM_TIMEOUT_MS / 60_000} minutes`);
+    const why = npmReason(r.stderr);
+    if (why.code === "ETARGET") throw new NoSuchVersion(version, `the npm registry has no version ${version} of Claude Code`);
+    throw new Error(`npm install failed (${r.code}): ${why.text}`);
   }
 
   // help reads an installed binary's --help (as checkUser), for the flags
@@ -172,6 +211,16 @@ export class NpmInstaller implements Installer {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
+}
+
+// failedOptional is the optional dependency npm's logs say it left out
+// because it failed, by its name.
+function failedOptional(logs: string): string | undefined {
+  for (const f of fs.existsSync(logs) ? fs.readdirSync(logs) : []) {
+    const m = /failed optional dependency .*\/node_modules\/(@anthropic-ai\/claude-code-[a-z0-9-]+)$/m.exec(fs.readFileSync(path.join(logs, f), "utf8"));
+    if (m) return m[1];
+  }
+  return undefined;
 }
 
 function tail(s: string): string {

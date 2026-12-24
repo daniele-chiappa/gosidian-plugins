@@ -29,12 +29,14 @@ import { ClaudeProber, runStep, StepError, VERSION, type Env } from "./run.ts";
 import { Subscription } from "./subscription.ts";
 import { Sessions } from "./sessions.ts";
 import { origin, StepLog, stepOf } from "./steps.ts";
-import { Versions, type Installer, type Registry } from "./versions.ts";
+import { RETRY_MAX_MINUTES, Versions, type Installer, type Registry } from "./versions.ts";
 import { NPM_REGISTRY, NpmInstaller, NpmRegistry } from "./npm.ts";
 
 export { VERSION };
 
 const MAX_REQUEST = 16 << 20;
+// A timer of Node's waits 24 days at most.
+const MAX_TIMER_MINUTES = 24 * 24 * 60;
 // The system prompt of the plugin's own requests with a subscription's
 // token (a ping for the limits), as Claude Code's.
 const PING_SYSTEM = "You are Claude Code, Anthropic's official CLI for Claude.";
@@ -188,6 +190,9 @@ export interface StartOptions {
   workers: number;
   versionsDir: string;
   keepVersions?: number;
+  // retryMaxMs is the longest wait before a failed update is tried again
+  // (CLAUDE_RETRY_MAX_MINUTES).
+  retryMaxMs?: number;
   // keepSteps is how many of the last steps usage gives (CLAUDE_KEEP_STEPS).
   keepSteps?: number;
   installer?: Installer;
@@ -220,6 +225,7 @@ export async function start(opts: StartOptions): Promise<App> {
     aliases: aliasesOf(preset),
     ...(anthropic ? {} : { noProbe: "the preset has no Anthropic endpoint (auth oauth or api_key): no alias to probe, and no list of the API's models" }),
     keep: opts.keepVersions,
+    retryMaxMs: opts.retryMaxMs,
     log: elog,
   });
 
@@ -460,20 +466,12 @@ export async function start(opts: StartOptions): Promise<App> {
     steps,
     close: async () => {
       if (pruning) clearInterval(pruning);
+      versions.stop();
       server.closeAllConnections?.();
       await new Promise((ok) => server.close(() => ok(undefined)));
       await proxy.close();
     },
   };
-}
-
-// installLoop installs the preset's version when none is in use, and tries
-// again after a failure: a minute later, then less often (30 minutes at most).
-function installLoop(versions: Versions, delayMs = 60_000): void {
-  versions.ensure().catch((e) => {
-    log("installing Claude Code failed: trying again", { error: (e as Error).message, in_seconds: delayMs / 1000 });
-    setTimeout(() => installLoop(versions, Math.min(delayMs * 2, 30 * 60_000)), delayMs).unref();
-  });
 }
 
 async function main(): Promise<void> {
@@ -498,6 +496,7 @@ async function main(): Promise<void> {
     workers,
     versionsDir,
     keepVersions: int("CLAUDE_KEEP_VERSIONS", 3),
+    retryMaxMs: Math.min(Math.max(1, int("CLAUDE_RETRY_MAX_MINUTES", RETRY_MAX_MINUTES)), MAX_TIMER_MINUTES) * 60_000,
     keepSteps: int("CLAUDE_KEEP_STEPS", 200),
     registryUrl: process.env.CLAUDE_NPM_REGISTRY || NPM_REGISTRY,
     env: {
@@ -514,7 +513,7 @@ async function main(): Promise<void> {
     tools: preset.tools.allowed, claude_code: app.versions.current(), channel: preset.version, separate_user: root,
     token: Boolean(process.env.GOSIDIAN_PLUGIN_TOKEN),
   });
-  installLoop(app.versions);
+  app.versions.start();
   const stop = () => {
     void app.close().then(() => process.exit(0));
   };

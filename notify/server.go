@@ -87,7 +87,8 @@ type StartOptions struct {
 	Preset  *Preset
 	Secrets *Secrets
 	Token   string
-	// Port and HTTPPort: 0, a free one (the tests).
+	// Port and HTTPPort: 0, a free one, which App's MCPAddr and HTTPAddr
+	// say (the tests).
 	Port     int
 	HTTPPort int
 	Now      func() int64

@@ -40,6 +40,17 @@ describe('normalizeView', () => {
     expect(v?.roles.get('a')?.notes).toEqual([{ path: 'esempio/g.md', title: '', missing: false, kind: 'guide', not_skill: false }]);
   });
 
+  it('reads the sub-agents, and what the server says of them', () => {
+    const v = normalizeView({ team: { roles: [{ name: 'a', agents: ['[[esempio/agents/x]]', 'esempio/agents/y.md', 7, ''] }] },
+      roles: { a: { sub_agents: [{ path: 'esempio/agents/x.md', title: 'X', problems: ['no text', 3] }, { path: 'esempio/agents/y.md', not_agent: true }, { title: 'no path' }],
+        sub_agent_problems: ['too long', null] } } });
+    expect(v?.team?.roles[0].agents).toEqual(['esempio/agents/x.md', 'esempio/agents/y.md']);
+    expect(v?.roles.get('a')).toMatchObject({ sub_agent_problems: ['too long'], sub_agents: [
+      { path: 'esempio/agents/x.md', title: 'X', missing: false, not_agent: false, problems: ['no text'] },
+      { path: 'esempio/agents/y.md', title: '', missing: false, not_agent: true, problems: [] },
+    ] });
+  });
+
   it('reads a team whose block does not read', () => {
     const v = normalizeView(unreadable);
     expect(v?.team).toBeNull();
@@ -63,7 +74,7 @@ describe('normalizeView', () => {
       ['b', 'p/agents/b.md', []],
     ]);
     // A role the server said nothing of is idle.
-    expect(v?.roles.get('b')).toEqual({ state: 'idle', agent: null, notes: [], unexposed_tools: [], tasks: [], spent_today: null, fields: null });
+    expect(v?.roles.get('b')).toEqual({ state: 'idle', agent: null, notes: [], sub_agents: [], sub_agent_problems: [], unexposed_tools: [], tasks: [], spent_today: null, fields: null });
   });
 
   it('gives every value its type, whatever the message holds', () => {

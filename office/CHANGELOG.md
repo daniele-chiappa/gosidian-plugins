@@ -4,6 +4,19 @@ The changes of the `office` plugin, newest first. A tag `office/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-office:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.0] — 2026-12-24
+
+### Added
+- **A role's sub-agents on the map** (gosidian's
+  [teams of agents](https://github.com/daniele-chiappa/gosidian/blob/main/docs/agents.md#sub-agents)):
+  the panel of a role lists the agent notes it names, each a button that
+  opens it, with what gosidian says is wrong with them, in its words: a
+  note that is missing or no agent, an executor that takes none, tools it
+  does not give, a guide that does not fit. **Edit** ticks them among the
+  project's agent notes, and unticking the last of a profile's writes
+  `agents: []`. The list to choose from and the problems need
+  gosidian 2.196.0 or later.
+
 ## [0.1.5] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

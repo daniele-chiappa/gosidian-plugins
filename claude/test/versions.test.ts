@@ -64,8 +64,10 @@ test("a failed install leaves nothing, and the next try installs", async () => {
     await assert.rejects(s.v.ensure(), /installing Claude Code 1.0.0 failed: npm install failed/);
     assert.equal(s.v.current(), null);
     assert.deepEqual(fs.readdirSync(path.join(s.dir, "versions")), []);
-    await assert.rejects(s.v.use(async () => "never"), /Claude Code is not installed/);
+    await assert.rejects(s.v.use(async () => "never"), /Claude Code is not installed, and no step can run without it: installing Claude Code 1.0.0 failed: npm install failed \(1\): 404 Not Found\. Failing since /);
+    assert.equal(s.installer.installs.length, 1, "a step does not install again before the next try");
     s.installer.fail.clear();
+    await s.v.ensure();
     assert.equal(await s.v.use(async (m) => m.version), "1.0.0");
   } finally {
     s.done();

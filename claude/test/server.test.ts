@@ -12,7 +12,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { mockAPI } from "./mock-api.ts";
 import { bareRepo, fake, FakeInstaller, FakeRegistry, fakeGitea, git, mcpEndpoint, preset, TOKEN } from "./helpers.ts";
-import { parsePreset } from "../src/preset.ts";
+import { Ajv } from "ajv";
+import { parsePreset, versionOutput } from "../src/preset.ts";
 import { manifest, start } from "../src/server.ts";
 
 test("gosidian's view: bearer, manifest, run, version, update, usage", async () => {
@@ -134,6 +135,55 @@ test("gosidian's view: bearer, manifest, run, version, update, usage", async () 
     await api.close();
     fs.rmSync(runsDir, { recursive: true, force: true });
     fs.rmSync(versionsDir, { recursive: true, force: true });
+  }
+});
+
+test("no version installed: a run is refused with the time of the next try, and version says why; the health check stays up", async () => {
+  const api = await mockAPI();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-srv-"));
+  const installer = new FakeInstaller();
+  installer.fail.add("1.0.0");
+  const app = await start({
+    preset: preset(api.url),
+    credentials: { anthropic: TOKEN },
+    token: "",
+    port: 0,
+    workers: 1,
+    versionsDir: dir,
+    installer,
+    registry: new FakeRegistry({ latest: "1.0.0" }),
+    env: { runsDir: dir, maxFilesBytes: 1 << 20, maxOutFiles: 5, maxOutBytes: 1 << 20, log: () => {} },
+  });
+  const url = `http://127.0.0.1:${(app.server.address() as any).port}`;
+  try {
+    app.versions.start();
+    const client = new Client({ name: "gosidian-test", version: "0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url + "/mcp")));
+    const run: any = await client.callTool({ name: "run", arguments: { prompt: fake({}) } });
+    assert.ok(run.isError);
+    assert.match(run.content[0].text, /^Claude Code is not installed, and no step can run without it: installing Claude Code 1\.0\.0 failed/);
+    // What gosidian reads to hold a team's task, as for a provider's limit.
+    assert.deepEqual(run.structuredContent.wait, { reason: "Claude Code is not installed", until: app.versions.failed!.next_try });
+    const ver: any = (await client.callTool({ name: "version", arguments: {} })).structuredContent;
+    assert.deepEqual([ver.installed, ver.update_failed, ver.failed_update.step, ver.failed_update.tries], [null, true, "update", 1]);
+    const valid = new Ajv({ strict: false }).compile(versionOutput);
+    assert.ok(valid(ver), JSON.stringify(valid.errors));
+    const health = await fetch(url + "/health");
+    assert.equal(health.status, 200);
+    assert.match((await health.json()).error, /^installing Claude Code 1\.0\.0 failed/);
+    // The node update tries at once.
+    installer.fail.clear();
+    const up: any = (await client.callTool({ name: "update", arguments: {} })).structuredContent;
+    assert.deepEqual([up.old_version, up.current, up.switched], [null, "1.0.0", true]);
+    const now: any = (await client.callTool({ name: "version", arguments: {} })).structuredContent;
+    assert.deepEqual([now.update_failed, now.failed_update], [false, null]);
+    assert.ok(valid(now), JSON.stringify(valid.errors));
+    assert.ok(!(await client.callTool({ name: "run", arguments: { prompt: fake({}) } })).isError);
+    await client.close();
+  } finally {
+    await app.close();
+    await api.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -491,6 +491,22 @@ export function runSchema(p: Preset): Record<string, unknown> {
       schema: { type: "object", description: "A JSON Schema the answer must follow (--json-schema; implies json)" },
       ...(p.repos.length ? { repo: repoSettingSchema(p.repos) } : {}),
       ...(p.mcp.length ? { mcp: { enum: ["none", ...p.mcp], default: "none", description: "gosidian's MCP for the step, with a token of the run's project that lasts the call: read, or write (reads too)" } } : {}),
+      agents: {
+        type: "array",
+        maxItems: 20,
+        description: "The sub-agents the agent may hand work to, each with a context of its own; their model is the step's, their time, tokens and cost count in it",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["name", "description", "prompt"],
+          properties: {
+            name: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+            description: { type: "string", minLength: 1, description: "When to hand it work: the agent chooses by it" },
+            prompt: { type: "string", minLength: 1, description: "Its system prompt" },
+            tools: { type: "array", items: { type: "string" }, description: "Those of the step's tools it may use (default: all of them); one the step does not have is left out" },
+          },
+        },
+      },
       ...(p.sessions.keep_days > 0
         ? {
             session: {
@@ -556,6 +572,14 @@ export const runOutput = {
     cost: { type: "number", description: "US dollars: Claude Code's total_cost_usd on Anthropic's endpoints, the preset's prices on the others" },
     cost_source: { enum: ["agent", "prices", "none"], description: "agent: Claude Code's; prices: the preset's; none: the model has no prices" },
     tools: { type: "object", additionalProperties: { type: "integer" }, description: "Calls per tool" },
+    agents: {
+      type: "array",
+      description: "The step's sub-agents (with.agents): the tools each had, those it names that the step does not have, how many times it was started",
+      items: {
+        type: "object",
+        properties: { name: { type: "string" }, tools: { type: "array", items: { type: "string" } }, left_out: { type: "array", items: { type: "string" } }, calls: { type: "integer" } },
+      },
+    },
     denials: { type: "array", items: { type: "object", properties: { tool: { type: "string" }, input: { type: "string" } } } },
     executor: {
       type: "object",
@@ -629,6 +653,20 @@ export const versionOutput = {
     channel: { type: "string" },
     latest: { type: ["string", "null"] },
     update_available: { type: "boolean" },
+    update_failed: { type: "boolean", description: "The last update failed, or the check for a newer version: failed_update says why. The steps run on the version in use" },
+    failed_update: {
+      type: ["object", "null"],
+      description: "What failed (update: installing or probing a version; check: asking the registry), why in one line, and since when; for an update, the tries so far and the next one, which the plugin makes by itself",
+      properties: {
+        step: { enum: ["update", "check"] },
+        version: { type: "string" },
+        error: { type: "string" },
+        since: { type: "string" },
+        tries: { type: "integer" },
+        last_try: { type: "string" },
+        next_try: { type: "string" },
+      },
+    },
     aliases: aliasesOut,
     probed_at: { type: ["string", "null"] },
     probe_skipped: { type: "string", description: "Why the aliases are not probed: the preset has no Anthropic endpoint" },

@@ -36,6 +36,8 @@ export interface Role {
   // The role's guide and skills, as the block names them.
   guide: string;
   skills: string[];
+  // The agent notes its agent may hand work to, as sub-agents.
+  agents: string[];
   // The profile whose fields it takes; "" for none.
   profile: string;
   // The plugins' tools its agent sees: null for every plugin of the
@@ -91,12 +93,24 @@ export interface RoleNote extends AgentNote {
   not_skill: boolean;
 }
 
+// SubAgent is a sub-agent of a role, as the server read its note.
+export interface SubAgent extends AgentNote {
+  // The note is no note type: agent.
+  not_agent: boolean;
+  // What else the role's run would say of it, in the server's words.
+  problems: string[];
+}
+
 export interface RoleLive {
   state: RoleState;
   agent: AgentNote | null;
   // The guides and skills its agent receives, in their order; empty from
   // a server that does not say them.
   notes: RoleNote[];
+  // Its sub-agents, and what its run would say of all of them; empty from a
+  // server that does not say them.
+  sub_agents: SubAgent[];
+  sub_agent_problems: string[];
   // The tools it names whose plugin is not exposed in the project.
   unexposed_tools: string[];
   tasks: Task[];
@@ -201,6 +215,7 @@ function role(name: string, o: Obj): Role {
     review: field(o, 'review') === true,
     guide: wikiPath(field(o, 'guide')),
     skills: strs(field(o, 'skills')).map(wikiPath).filter((p) => p !== ''),
+    agents: strs(field(o, 'agents')).map(wikiPath).filter((p) => p !== ''),
     tools: Array.isArray(field(o, 'tools')) ? strs(field(o, 'tools')) : null,
     profile: wikiPath(field(o, 'profile')),
   };
@@ -265,6 +280,7 @@ function live(v: unknown): RoleLive {
   const a = field(o, 'agent');
   const tasks = field(o, 'tasks');
   const notes = field(o, 'notes');
+  const subAgents = field(o, 'sub_agents');
   return {
     state: readState(field(o, 'state')),
     agent: isObj(a)
@@ -279,6 +295,16 @@ function live(v: unknown): RoleLive {
           not_skill: field(x, 'not_skill') === true,
         })).filter((x) => x.path !== '')
       : [],
+    sub_agents: Array.isArray(subAgents)
+      ? subAgents.filter(isObj).map((x) => ({
+          path: str(field(x, 'path')),
+          title: str(field(x, 'title')),
+          missing: field(x, 'missing') === true,
+          not_agent: field(x, 'not_agent') === true,
+          problems: strs(field(x, 'problems')),
+        })).filter((x) => x.path !== '')
+      : [],
+    sub_agent_problems: strs(field(o, 'sub_agent_problems')),
     unexposed_tools: strs(field(o, 'unexposed_tools')),
     tasks: Array.isArray(tasks)
       ? tasks.filter(isObj).map((x) => ({

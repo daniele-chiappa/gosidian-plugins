@@ -125,9 +125,10 @@ type Store interface {
 	// already stored, keeping their text, vectors and fingerprint.
 	Refresh(ctx context.Context, project string, c Collection, chunks []Chunk) error
 	Delete(ctx context.Context, project string, c Collection, ids []string, f Filter) (int64, error)
-	// Sample draws up to limit chunks with their vectors, the same ones
-	// from one call to the next, and the collection's count, for a graph.
-	Sample(ctx context.Context, project string, c Collection, limit int) ([]Chunk, int64, error)
+	// Sample draws up to limit chunks of a filter with their vectors, the
+	// same ones from one call to the next, and how many the filter holds,
+	// for a graph.
+	Sample(ctx context.Context, project string, c Collection, f Filter, limit int) ([]Chunk, int64, error)
 	Close() error
 }
 

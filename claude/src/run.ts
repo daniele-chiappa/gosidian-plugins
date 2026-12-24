@@ -10,10 +10,11 @@ import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { Ajv } from "ajv";
 import { ACCESS, accessTools, isAnthropic, modelOf, runSchema, type Model, type Preset, type Prices } from "./preset.ts";
-import { Lines, StreamState, type Outcome } from "./events.ts";
+import { AGENT_TOOL, Lines, StreamState, type Outcome } from "./events.ts";
 import { check, extractJSON, schemaError } from "./schema.ts";
 import { collect, fetchAll, refsOf, StepError, type OutFile } from "./files.ts";
 import { origin } from "./steps.ts";
+import { agentsEnv, agentsFile, checkAgentsVersion, subAgentsOf, type AgentSetting } from "./agents.ts";
 import { META, waitOf, type MCPLevel } from "./kit/contract.ts";
 import { RepoError, Workspace, type RepoRequest } from "./kit/git.ts";
 import { killUser, signalGroup } from "./kit/signal.ts";
@@ -71,6 +72,8 @@ export interface Settings {
   mcp?: MCPLevel;
   // session: new, or the id of a session to resume.
   session?: string;
+  // agents are the sub-agents Claude Code may start.
+  agents?: AgentSetting[];
 }
 
 // Target is the model a step runs on, and whether its endpoint is a
@@ -151,6 +154,8 @@ export interface MCPAccess {
 // its arguments, which every process may read (/proc/<pid>/cmdline).
 export const MCP_SERVER = "gosidian";
 export const MCP_TOKEN_ENV = "GOSIDIAN_MCP_TOKEN";
+// MCP_TOOLS begins the names of its tools.
+const MCP_TOOLS = `mcp__${MCP_SERVER}__`;
 
 // mcpOf reads gosidian's MCP for a step from the call's _meta: none when the
 // node asks for none, an error when it asks and the call carries none.
@@ -187,14 +192,16 @@ export function mcpConfig(m?: { url: string }): string {
 // them). A step that keeps its session names it (--session-id) or resumes
 // it (--resume), and has its system prompt rendered afresh, not the one the
 // session recorded at its start, which names an earlier step's folder
-// (--system-prompt-snapshot off, on a version that has it).
-export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { url: string }, session?: SessionArgs): string[] {
-  const tools = s.tools.join(",");
-  const allowed = [...s.tools, ...(mcp ? [`mcp__${MCP_SERVER}__*`] : [])].join(",");
+// (--system-prompt-snapshot off, on a version that has it). With
+// sub-agents, their file and the tool that starts them.
+export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { url: string }, session?: SessionArgs, agents?: string): string[] {
+  const builtin = agents && !s.tools.includes(AGENT_TOOL) ? [...s.tools, AGENT_TOOL] : s.tools;
+  const tools = builtin.join(",");
+  const allowed = [...builtin, ...(mcp ? [`${MCP_TOOLS}*`] : [])].join(",");
   return [
     "-p",
     "--output-format", "stream-json", "--verbose",
-    "--model", t.compatible ? t.model.name : t.model.id,
+    "--model", modelArg(t),
     ...(s.effort && t.model.effort ? ["--effort", s.effort] : []),
     "--max-turns", String(s.max_turns),
     ...(t.compatible ? [] : ["--max-budget-usd", String(s.max_cost)]),
@@ -206,6 +213,7 @@ export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { ur
     "--setting-sources", "",
     "--settings", JSON.stringify({ disableAllHooks: true }),
     "--strict-mcp-config", "--mcp-config", mcpConfig(mcp),
+    ...(agents ? ["--agents", agents] : []),
     "--disable-slash-commands",
     ...(session
       ? [session.resume ? "--resume" : "--session-id", session.id, ...(session.snapshotOff ? ["--system-prompt-snapshot", "off"] : [])]
@@ -213,6 +221,12 @@ export function buildArgs(s: Settings, t: Target, systemFile: string, mcp?: { ur
     s.system_mode === "replace" ? "--system-prompt-file" : "--append-system-prompt-file", systemFile,
     ...(s.schema ? ["--json-schema", JSON.stringify(s.schema)] : []),
   ];
+}
+
+// modelArg is a step's model as Claude Code gets it: on a compatible
+// endpoint its name, of which the proxy knows the id.
+function modelArg(t: Target): string {
+  return t.compatible ? t.model.name : t.model.id;
 }
 
 // SessionArgs is a step's session: its id, whether it resumes it, and
@@ -269,11 +283,29 @@ export interface RepoInfo {
 // systemPrompt is what a step adds to Claude Code's system prompt: the
 // workspace, the repository, gosidian's MCP, the preset's instructions, the
 // node's, and, for json without a schema, the form of the answer (a schema
-// has Claude Code's own tool). A step that writes no file but notes of the
+// has Claude Code's own tool).
+export function systemPrompt(p: Preset, s: Settings, names: string[], repo?: RepoInfo, mcp?: MCPLevel): string {
+  const answer = s.json && !s.schema ? "## Answer\nAnswer with a single JSON value and nothing else: no prose, no code fence." : "";
+  return joinPrompt([...workspacePrompt(s.tools, names, repo, mcp), p.system, s.system ?? "", answer]);
+}
+
+// agentPrompt is the system prompt of a sub-agent, which gets neither Claude
+// Code's nor the step's: the same workspace, with its own tools, the
+// preset's instructions, then its own.
+export function agentPrompt(p: Preset, a: { prompt: string; tools: string[] }, names: string[], repo?: RepoInfo, mcp?: MCPLevel): string {
+  return joinPrompt([...workspacePrompt(a.tools, names, repo, a.tools.some((t) => t.startsWith(MCP_TOOLS)) ? mcp : undefined), p.system, a.prompt]);
+}
+
+function joinPrompt(parts: string[]): string {
+  return parts.filter((x) => x.trim()).join("\n\n") + "\n";
+}
+
+// workspacePrompt tells an agent with these tools where its files, the
+// repository and the vault are. One that writes no file but notes of the
 // vault is told so: "you cannot write files" alone made agents give their
 // notes back as text (gosidian's fitness pilot, 2026-10-25).
-export function systemPrompt(p: Preset, s: Settings, names: string[], repo?: RepoInfo, mcp?: MCPLevel): string {
-  const writes = s.tools.some((t) => ["Write", "Edit", "NotebookEdit", "Bash"].includes(t));
+function workspacePrompt(tools: string[], names: string[], repo?: RepoInfo, mcp?: MCPLevel): string[] {
+  const writes = tools.some((t) => ["Write", "Edit", "NotebookEdit", "Bash"].includes(t));
   const ws = [
     "## Workspace",
     names.length
@@ -297,7 +329,7 @@ export function systemPrompt(p: Preset, s: Settings, names: string[], repo?: Rep
         writes
           ? "Make your changes to its files there. Do not commit, push or change branches: when the task ends, the plugin commits what you changed."
           : "Read its files there: you cannot change them in this task.",
-        ...(s.tools.includes("Bash") ? ["git log, git diff and git status work in repo/; its git folder is read-only."] : []),
+        ...(tools.includes("Bash") ? ["git log, git diff and git status work in repo/; its git folder is read-only."] : []),
       ].join("\n")
     : "";
   const vault =
@@ -306,8 +338,7 @@ export function systemPrompt(p: Preset, s: Settings, names: string[], repo?: Rep
       : mcp === "read"
         ? `## gosidian\nThe MCP server ${MCP_SERVER} (tools mcp__${MCP_SERVER}__memory_*) reads the vault of the run's project: you cannot change its notes in this task.`
         : "";
-  const answer = s.json && !s.schema ? "## Answer\nAnswer with a single JSON value and nothing else: no prose, no code fence." : "";
-  return [ws, rp, vault, p.system, s.system ?? "", answer].filter((x) => x.trim()).join("\n\n") + "\n";
+  return [ws, rp, vault];
 }
 
 // commitMessage is the commit of a step: the preset and the first line of
@@ -543,6 +574,7 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
   const s = settingsOf(p, args);
   const t = targetOf(p, s.model);
   const mcp = mcpOf(s.mcp, meta);
+  const agents = subAgentsOf(s.agents ?? [], s.tools, mcp && MCP_TOOLS);
   const endpoint = p.endpoints[t.model.endpoint];
   const refs = refsOf(args.files);
   if (tokensLeft !== undefined && tokensLeft <= 0) throw new StepError("the run has no language-model tokens left ([pipelines] max_llm_tokens)");
@@ -567,6 +599,7 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
     if (effort && installed.effort_levels.length && !installed.effort_levels.includes(effort)) {
       throw new StepError(`Claude Code ${installed.version} takes no effort ${effort}: it takes ${installed.effort_levels.join(", ")}`);
     }
+    if (agents.length) checkAgentsVersion(installed.version);
     // The session the step resumes, or the one it starts.
     // A resumed session's result counts the whole session: its tokens and
     // its cost so far (Claude Code 2.1.353). The step's tokens are the
@@ -605,15 +638,21 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
       const ws = s.repo ? await openRepo(p, s.repo, dirs, meta, signal) : undefined;
       const names = await fetchAll(refs, dirs.in, env.maxFilesBytes, signal);
       const sysFile = path.join(dirs.root, "system.md");
-      fs.writeFileSync(sysFile, systemPrompt(p, s, names, ws && { name: ws.repo.name, branch: ws.branch, base: ws.base, resume: ws.req.resume, resumed: ws.resumed }, mcp?.level));
+      const repo = ws && { name: ws.repo.name, branch: ws.branch, base: ws.base, resume: ws.req.resume, resumed: ws.resumed };
+      fs.writeFileSync(sysFile, systemPrompt(p, s, names, repo, mcp?.level));
       fs.chmodSync(sysFile, 0o644);
+      const agentsPath = agents.length ? path.join(dirs.root, "agents.json") : undefined;
+      if (agentsPath) {
+        fs.writeFileSync(agentsPath, agentsFile(agents, s.max_turns, (a) => agentPrompt(p, a, names, repo, mcp?.level)));
+        fs.chmodSync(agentsPath, 0o644);
+      }
       if (session?.data) putTranscript(dirs.home, dirs.work, session.id, session.data, userOf(env, slot));
       const run = await runClaude({
         bin,
-        args: buildArgs(s, t, sysFile, mcp, session),
+        args: buildArgs(s, t, sysFile, mcp, session, agentsPath),
         prompt: s.prompt,
         cwd: dirs.work,
-        env: buildEnv(dirs.home, env.proxy.url, grant.key, t, mcp?.token),
+        env: { ...buildEnv(dirs.home, env.proxy.url, grant.key, t, mcp?.token), ...(agents.length ? agentsEnv(modelArg(t)) : {}) },
         user: userOf(env, slot),
         ms: s.max_seconds * 1000 - (Date.now() - started),
         signal,
@@ -672,6 +711,9 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
         const got = extractJSON(o.text);
         if (!got.ok) throw new StepError(`the answer is not JSON: ${got.error}; it began: ${o.text.slice(0, 300)}`, spent(o));
         out.json = got.value;
+      }
+      if (agents.length) {
+        out.agents = agents.map((a) => ({ name: a.name, tools: a.tools, ...(a.left_out.length ? { left_out: a.left_out } : {}), calls: run.state.agents[a.name] ?? 0 }));
       }
       if (mcp) {
         const status = run.state.init?.mcp[MCP_SERVER];

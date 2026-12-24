@@ -39,13 +39,16 @@ describe('readDraft', () => {
       editing: true, ops: 2, rebased: true, block: 'roles:\n  a: {run: pi.run}\n', line: 6, creates: ['esempio/agents/a.md', 3],
       problems: [{ line: 8, message: 'role a: x', role: 'a' }, { message: '' }],
       palette: { profiles: [{ path: 'esempio/profiles/reviewer.md', name: 'reviewer', title: 'Chi rivede', fields: { access: 'read' } }, { path: 'x' }],
-        teams: [{ path: 'esempio/front.md', title: 'Il front' }], runs: ['pi.run', 1], skills: 'no' },
+        teams: [{ path: 'esempio/front.md', title: 'Il front' }], runs: ['pi.run', 1], skills: 'no', agents: [{ path: 'esempio/agents/lettore.md', title: 'Il lettore' }, { title: 'x' }] },
     })!;
     expect(d).toMatchObject({ ops: 2, rebased: true, line: 6, creates: ['esempio/agents/a.md'] });
     expect(d.problems).toEqual([{ line: 8, message: 'role a: x', role: 'a', room: '' }]);
     expect(d.palette.profiles).toEqual([{ path: 'esempio/profiles/reviewer.md', name: 'reviewer', title: 'Chi rivede', description: '', fields: { access: 'read' } }]);
     expect(d.palette.runs).toEqual(['pi.run']);
     expect(d.palette.skills).toEqual([]);
+    expect(d.palette.agents).toEqual([{ path: 'esempio/agents/lettore.md', title: 'Il lettore' }]);
+    // A server before the sub-agents on the map says none.
+    expect(readDraft({ editing: true, palette: {} })?.palette.agents).toEqual([]);
     expect(readDraft({ editing: true, ops: -1, line: 'x' })).toMatchObject({ ops: 0, line: 0, palette: { profiles: [] } });
   });
 
@@ -86,6 +89,16 @@ describe('the changes of a role', () => {
     expect(setOp(role('rev'), live('rev'), 'tools', [])).toBeNull();
     expect(setOp(role('dev'), live('dev'), 'tools', [])).toEqual({ op: 'set', role: 'dev', field: 'tools', value: [] });
     expect(setOp(role('dev'), live('dev'), 'tools', null)).toBeNull();
+  });
+
+  it('takes the sub-agents away, and says none over a profile that names some', () => {
+    const x = 'esempio/agents/lettore.md';
+    expect(setOp(role('dev'), live('dev'), 'agents', [x])).toEqual({ op: 'set', role: 'dev', field: 'agents', value: [x] });
+    const has = { ...role('rev'), agents: [x] };
+    // The block's own, without a profile's: the field goes away.
+    expect(setOp(has, { ...live('rev'), fields: ['agents'] }, 'agents', [])).toEqual({ op: 'set', role: 'rev', field: 'agents', value: null });
+    // Its profile's: the block says none.
+    expect(setOp(has, live('rev'), 'agents', [], true)).toEqual({ op: 'set', role: 'rev', field: 'agents', value: [] });
   });
 
   it('delegates once, never to itself', () => {

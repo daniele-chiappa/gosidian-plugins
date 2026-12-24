@@ -28,6 +28,8 @@ export interface Palette {
   // The executors of the accepted plugins.
   runs: string[];
   skills: PaletteNote[];
+  // The agent notes of the project, for a role's sub-agents.
+  agents: PaletteNote[];
 }
 
 export interface Draft {
@@ -76,7 +78,7 @@ function notes(v: unknown): PaletteNote[] {
 }
 
 export function emptyPalette(): Palette {
-  return { profiles: [], teams: [], runs: [], skills: [] };
+  return { profiles: [], teams: [], runs: [], skills: [], agents: [] };
 }
 
 function palette(v: unknown): Palette {
@@ -100,6 +102,7 @@ function palette(v: unknown): Palette {
     teams: notes(field(v, 'teams')),
     runs: strs(field(v, 'runs')),
     skills: notes(field(v, 'skills')),
+    agents: notes(field(v, 'agents')),
   };
 }
 
@@ -140,7 +143,7 @@ export const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 // The fields a person changes on the map, as text, a choice, a flag or a
 // list.
 export const TEXT_FIELDS = ['run', 'model', 'effort', 'guide'] as const;
-export const LIST_FIELDS = ['writes', 'skills', 'delegates_to'] as const;
+export const LIST_FIELDS = ['writes', 'skills', 'agents', 'delegates_to'] as const;
 export type EditField = (typeof TEXT_FIELDS)[number] | (typeof LIST_FIELDS)[number] | 'access' | 'review' | 'tools' | 'profile';
 
 // own says whether the block writes field for the role; a server that
@@ -154,10 +157,14 @@ export function profileOf(p: Palette, role: Role): PaletteProfile | null {
   return role.profile === '' ? null : p.profiles.find((x) => x.path === role.profile) ?? null;
 }
 
+// gives says whether the profile prof gives a value for f.
+export function gives(prof: PaletteProfile | null, f: string): boolean {
+  return prof !== null && Object.prototype.hasOwnProperty.call(prof.fields, f);
+}
+
 // fromProfile says whether the role's value of f is its profile's.
 export function fromProfile(p: Palette, role: Role, live: RoleLive | undefined, f: string): boolean {
-  const prof = profileOf(p, role);
-  return !own(live, f) && prof !== null && Object.prototype.hasOwnProperty.call(prof.fields, f);
+  return !own(live, f) && gives(profileOf(p, role), f);
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -182,7 +189,7 @@ function current(role: Role, f: EditField): unknown {
 // field away from the block, and the role has its profile's again; tools
 // says [] for none, and away from the block every plugin of the project.
 // profileHas: the role's profile gives f, so a review taken away is a
-// review: false the block writes.
+// review: false the block writes, and no sub-agent an agents: [].
 export function setOp(role: Role, live: RoleLive | undefined, f: EditField, value: unknown, profileHas = false): Op | null {
   let v = value;
   if (typeof v === 'string') {
@@ -191,7 +198,7 @@ export function setOp(role: Role, live: RoleLive | undefined, f: EditField, valu
   if (v === '' || v === undefined) {
     v = null;
   }
-  if (Array.isArray(v) && v.length === 0 && f !== 'tools') {
+  if (Array.isArray(v) && v.length === 0 && f !== 'tools' && !(f === 'agents' && profileHas)) {
     v = null;
   }
   if (f === 'review' && v === false && !profileHas) {

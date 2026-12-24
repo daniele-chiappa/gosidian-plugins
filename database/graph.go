@@ -33,17 +33,45 @@ const (
 	nodeText = 400
 )
 
+// supersededStatus are the values of meta.status that close a chunk (the
+// README's "Versions of the chunks", and the same word in Italian): the
+// graphs leave those chunks out unless asked. A chunk without a status is
+// active.
+var supersededStatus = []any{"superseded", "superato"}
+
+// statusFilter is the chunks a graph's status option asks for.
+func statusFilter(status string) (Filter, error) {
+	var f Filter
+	switch status {
+	case "", "active":
+		for _, v := range supersededStatus {
+			f.Conds = append(f.Conds, MetaCond{Key: "status", Op: "ne", Value: v})
+		}
+	case "superseded":
+		f.Conds = []MetaCond{{Key: "status", Op: "in", Value: supersededStatus}}
+	case "all":
+	default:
+		return f, fmt.Errorf("status %q: active, superseded or all", status)
+	}
+	return f, nil
+}
+
+var statusProp = map[string]any{"type": "string", "enum": []string{"active", "superseded", "all"},
+	"description": "Which versions of the chunks: active (default) leaves out those whose meta.status is superseded or superato, superseded shows only them, all shows both"}
+
 var graphSchemas = map[string]map[string]any{
 	"chunks": object([]string{"collection"}, map[string]any{
 		"collection": prop("string", "The collection"),
 		"k":          prop("integer", "Neighbours of each chunk (default 6, at most limits.max_graph_k, 20)"),
 		"sample":     prop("integer", "Chunks drawn at most (default 2000, at most limits.max_graph, 5000; gosidian draws up to its graph_max_nodes), in proportion to the documents"),
+		"status":     statusProp,
 		"color":      prop("string", "What groups the chunks: doc (default), level, parent, or meta.<key>"),
 		"layout":     map[string]any{"type": "string", "enum": []string{"force", "pca"}, "description": "force (default): the neighbours place them; pca: the first components fix their places"},
 	}),
 	"docs": object([]string{"collection"}, map[string]any{
 		"collection": prop("string", "The collection"),
 		"k":          prop("integer", "Neighbours of each document (default 4, at most 20)"),
+		"status":     statusProp,
 		"color":      prop("string", "What groups the documents: folder (default) or doc"),
 		"layout":     map[string]any{"type": "string", "enum": []string{"force", "pca"}, "description": "force (default) or pca"},
 	}),
@@ -126,6 +154,11 @@ func (p *Plugin) graph(ctx context.Context, project, name string, with map[strin
 	if layout != "" && layout != "force" && layout != "pca" {
 		return nil, fmt.Errorf("layout %q: force or pca", layout)
 	}
+	status, _ := with["status"].(string)
+	filter, err := statusFilter(status)
+	if err != nil {
+		return nil, err
+	}
 	color, _ := with["color"].(string)
 	lim := p.cfg.Limits
 	limit := lim.MaxGraph
@@ -139,7 +172,7 @@ func (p *Plugin) graph(ctx context.Context, project, name string, with map[strin
 	if k, err = intArg(with, "k", min(k, lim.MaxGraphK), 1, lim.MaxGraphK); err != nil {
 		return nil, err
 	}
-	chunks, total, err := p.store.Sample(ctx, project, c, limit)
+	chunks, total, err := p.store.Sample(ctx, project, c, filter, limit)
 	if err != nil {
 		return nil, err
 	}

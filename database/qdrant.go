@@ -592,9 +592,14 @@ func chunkIDs(chunks []Chunk) []string {
 	return ids
 }
 
-func (s *qdrantStore) Sample(ctx context.Context, project string, c Collection, limit int) ([]Chunk, int64, error) {
+func (s *qdrantStore) Sample(ctx context.Context, project string, c Collection, f Filter, limit int) ([]Chunk, int64, error) {
 	coll := qdrantCollection(project, c.Name)
-	total, err := s.count(ctx, coll, nil)
+	body := map[string]any{"limit": limit, "with_payload": true, "with_vector": true}
+	filter := qdrantFilter(project, c.Name, f, nil)
+	if filter != nil {
+		body["filter"] = filter
+	}
+	total, err := s.count(ctx, coll, filter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -606,8 +611,7 @@ func (s *qdrantStore) Sample(ctx context.Context, project string, c Collection, 
 			Vector []float64 `json:"vector"`
 		} `json:"points"`
 	}
-	if err := s.do(ctx, s.key, http.MethodPost, "/collections/"+coll+"/points/scroll",
-		map[string]any{"limit": limit, "with_payload": true, "with_vector": true}, &r); err != nil {
+	if err := s.do(ctx, s.key, http.MethodPost, "/collections/"+coll+"/points/scroll", body, &r); err != nil {
 		return nil, 0, err
 	}
 	out := make([]Chunk, 0, len(r.Points))

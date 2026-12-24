@@ -527,14 +527,16 @@ func (s *pgStore) Refresh(ctx context.Context, project string, c Collection, chu
 	})
 }
 
-func (s *pgStore) Sample(ctx context.Context, project string, c Collection, limit int) ([]Chunk, int64, error) {
-	var total int64
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+pgTable(project, c.Name)).Scan(&total); err != nil {
+func (s *pgStore) Sample(ctx context.Context, project string, c Collection, f Filter, limit int) ([]Chunk, int64, error) {
+	total, err := s.Count(ctx, project, c, f)
+	if err != nil {
 		return nil, 0, err
 	}
+	where, args := pgWhere(f, nil)
+	args = append(args, limit)
 	// md5 of the id orders the chunks at random, and the same way each time.
-	rows, err := s.pool.Query(ctx, `SELECT id, coalesce(doc, ''), coalesce(parent, ''), level, coalesce(title, ''), left(text, 600), meta, updated, embedding::text
-		FROM `+pgTable(project, c.Name)+` ORDER BY md5(id) LIMIT $1`, limit)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT id, coalesce(doc, ''), coalesce(parent, ''), level, coalesce(title, ''), left(text, 600), meta, updated, embedding::text
+		FROM %s%s ORDER BY md5(id) LIMIT $%d`, pgTable(project, c.Name), where, len(args)), args...)
 	if err != nil {
 		return nil, 0, err
 	}

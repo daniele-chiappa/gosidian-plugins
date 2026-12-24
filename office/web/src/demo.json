@@ -52,6 +52,7 @@
       {
         "name": "revisione",
         "agent": "esempio/agents/revisione.md",
+        "agents": ["esempio/agents/lettore.md", "esempio/agents/prove.md"],
         "run": "claude.run",
         "model": "opus",
         "effort": "high",
@@ -104,6 +105,10 @@
     "revisione": {
       "state": "held",
       "agent": { "path": "esempio/agents/revisione.md", "title": "revisione", "missing": false },
+      "sub_agents": [
+        { "path": "esempio/agents/lettore.md", "title": "Chi legge le pagine", "missing": false },
+        { "path": "esempio/agents/prove.md", "title": "Chi prova le pagine", "missing": false }
+      ],
       "tasks": [
         { "path": "esempio/tasks/20261118-090030-revisione.md", "title": "La revisione delle pagine", "status": "submitted", "waits": "the tasks it depends on" }
       ],
