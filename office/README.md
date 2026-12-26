@@ -35,7 +35,7 @@ names.
 ```yaml
 services:
   gosidian-office:
-    image: ghcr.io/daniele-chiappa/gosidian-office:0.2.0
+    image: ghcr.io/daniele-chiappa/gosidian-office:0.2.1
     restart: unless-stopped
     read_only: true
     mem_limit: 64m

@@ -8,12 +8,14 @@ server's own packages, not the models of the image nor LibreOffice."""
 import asyncio
 import base64
 import copy
+import importlib.util
 import io
 import os
 import pathlib
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 import unittest.mock as mock
@@ -373,11 +375,53 @@ class OfficeCommandTest(unittest.TestCase):
         done = subprocess.CompletedProcess([], 134, "", "terminate called after throwing an instance of 'std::bad_alloc'")
         with tempfile.TemporaryDirectory() as into, mock.patch.object(server, "SOFFICE", "/usr/bin/soffice"), \
                 mock.patch.object(server, "PRLIMIT", "/usr/bin/prlimit"), mock.patch.object(server, "OFFICE_MEMORY_MB", 3072), \
-                mock.patch.object(server.subprocess, "run", return_value=done):
+                mock.patch.object(server, "run_office", return_value=done):
             with self.assertRaises(server.ConvertError) as e:
                 server.office_convert(pathlib.Path(into) / "m.doc", into, "docx")
         self.assertIn("exit 134, with at most 3072 MB (DOCLING_OFFICE_MEMORY_MB)", str(e.exception))
         self.assertIn("bad_alloc", str(e.exception))
+
+    def test_a_document_past_its_time_leaves_nothing_at_work(self):
+        # As soffice does, which starts soffice.bin as its child.
+        with tempfile.TemporaryDirectory() as into:
+            pid = pathlib.Path(into) / "pid"
+            soffice = pathlib.Path(into) / "soffice"
+            soffice.write_text(f"#!/bin/sh\nsleep 60 &\necho $! >{pid}\nwait\n")
+            soffice.chmod(0o755)
+            with mock.patch.object(server, "SOFFICE", str(soffice)), mock.patch.object(server, "PRLIMIT", None), \
+                    mock.patch.object(server, "OFFICE_TIMEOUT", 1):
+                with self.assertRaisesRegex(server.ConvertError, "LibreOffice took more than 1 s"):
+                    server.office_convert(pathlib.Path(into) / "m.doc", into, "docx")
+            child = pathlib.Path("/proc") / pid.read_text().strip() / "stat"
+            for _ in range(50):
+                # Gone, or dead and waiting for PID 1 to say so.
+                if not child.exists() or child.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    return
+                time.sleep(0.05)
+        self.fail("the child of LibreOffice's command still runs")
+
+
+class ConvertersTest(unittest.TestCase):
+    """The converters kept in memory, each with docling's models."""
+
+    def test_the_last_used_stay(self):
+        built = []
+
+        class DocumentConverter:
+            def __init__(self, format_options):
+                built.append(self)
+
+        # A server of its own: test_slides puts a converter in server's.
+        spec = importlib.util.spec_from_file_location("server_apart", server.__file__)
+        apart = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(apart)
+        with mock.patch("docling.document_converter.DocumentConverter", DocumentConverter):
+            first = apart.converter(True, 2.0, "docling-parse")
+            for scale in (1.0, 1.1, 1.2, 1.3, 1.4):
+                apart.converter(True, scale, "docling-parse")
+                self.assertIs(apart.converter(True, 2.0, "docling-parse"), first)
+        self.assertEqual(len(built), 6)
+        self.assertEqual(len(apart._converters), 4)
 
 
 class ToolCallTest(unittest.TestCase):

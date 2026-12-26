@@ -230,7 +230,7 @@ gap in the line, never a zero.
 ```yaml
 services:
   zepp:
-    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.1
+    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.2
     restart: unless-stopped
     env_file: [zepp.env]          # ZEPPBRIDGE_APP_TOKEN, ZEPP_USER_ID
     environment:

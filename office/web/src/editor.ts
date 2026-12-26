@@ -644,7 +644,7 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
     if (skills.length > 0) {
       const items: HTMLElement[] = skills.map((s) => check(s.title || s.path, role.skills.includes(s.path), 'role-skill-' + s.path, (on) => {
         const next = on ? [...role.skills, s.path] : role.skills.filter((x) => x !== s.path);
-        change(host, setOp(role, live, 'skills', next));
+        change(host, setOp(role, live, 'skills', next, gives(prv, 'skills')));
       }));
       items.push(...profileBits(host, role, 'skills'));
       parts.push(group(t(lang, 'field.skills'), items));

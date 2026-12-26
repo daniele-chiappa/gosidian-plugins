@@ -25,8 +25,8 @@ interface Hosts {
 }
 
 // withHosts makes a preset of fake hosts, all here: box (port 2222, with
-// timeout(1)), bare (without), wrongkey, down, and linked, whose workdir is
-// a link.
+// timeout(1)), bare (without), wrongkey, down, full (no room here for its
+// output), and linked, whose workdir is a link.
 async function withHosts(fn: (h: Hosts) => Promise<void>, extra = ""): Promise<void> {
   const dir = tmp("exec-hosts-");
   const remote = path.join(dir, "remote");
@@ -38,7 +38,7 @@ async function withHosts(fn: (h: Hosts) => Promise<void>, extra = ""): Promise<v
   const host = (name: string, host: string, more = "") =>
     `  - {name: ${name}, host: ${host}, user: deploy, key_file: ${key}, known_hosts: "${host} fake-host-key-ok", workdir: ${remote}${more}}\n`;
   const p = preset(`hosts:
-${host("box", "box.example", ", port: 2222, env: {FROM_HOST: host, SHARED: host}")}${host("bare", "bare")}${host("down", "down")}${host("linked", "linked", "").replace(remote, path.join(dir, "linked"))}  - {name: wrongkey, host: box.example, user: deploy, key_file: ${key}, known_hosts: "box.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOther", workdir: ${remote}}
+${host("box", "box.example", ", port: 2222, env: {FROM_HOST: host, SHARED: host}")}${host("bare", "bare")}${host("down", "down")}${host("full", "full")}${host("linked", "linked", "").replace(remote, path.join(dir, "linked"))}  - {name: wrongkey, host: box.example, user: deploy, key_file: ${key}, known_hosts: "box.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOther", workdir: ${remote}}
 ${extra}`);
   const te = testEnv(p, { ssh: ssh.bin });
   try {
@@ -133,6 +133,12 @@ test("a host whose key is not the pinned one, or that cannot be reached, fails t
     assert.equal(fs.existsSync(remote), false, "nothing was made on the host");
     await assert.rejects(runStep(env, { target: "down", script: "echo no", fail_on_error: false }, never), /host down: the step's folder could not be made \(ssh failed\): ssh: connect to host down port 22: Connection refused$/);
     await assert.rejects(runStep(env, { target: "nowhere", script: "echo no" }, never), /with.target nowhere: not local nor a host of the preset/);
+  });
+});
+
+test("an output that cannot be written here fails its step, and not the server", async () => {
+  await withHosts(async ({ env }) => {
+    await assert.rejects(runStep(env, { target: "full", script: "echo ciao" }, never), (e: Error) => e instanceof StepError && /the step's output cannot be written here/.test(e.message));
   });
 });
 

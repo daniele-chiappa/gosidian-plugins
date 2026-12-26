@@ -9,16 +9,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Lines, StreamState, mainModel } from "../src/events.ts";
-import { check, extractJSON } from "../src/schema.ts";
+import { check, extractJSON, schemaError } from "../src/schema.ts";
 import { accessTools, aliasesOf, parsePreset, readSecret, readSecrets, runSchema, seconds } from "../src/preset.ts";
 import { buildArgs, buildEnv, commitMessage, effortOf, mcpConfig, mcpOf, priceOf, settingsOf, systemPrompt, targetOf } from "../src/run.ts";
-import { stepOf } from "../src/steps.ts";
+import { StepLog, stepOf } from "../src/steps.ts";
 import { compareVersions, helpFlags, isVersion, RWLock } from "../src/versions.ts";
 import { getTranscript, putTranscript, Sessions } from "../src/sessions.ts";
 import { effortLevels, findBinary } from "../src/npm.ts";
 import { fromEndpoint, fromHeaders, rateLimitHeaderNames, Subscription } from "../src/subscription.ts";
-import { safeName } from "../src/files.ts";
-import { PRICES, preset, twoEndpoints } from "./helpers.ts";
+import { collect, fetchAll, safeName, StepError } from "../src/files.ts";
+import { fileServer, PRICES, preset, twoEndpoints } from "./helpers.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const withTools = (allowed: string) => parsePreset(`name: x\ncredentials: {oauth_token_file: /t}\ntools: {allowed: ${allowed}}\n`);
@@ -665,4 +665,39 @@ test("a step's repository: the system prompt, the commit message, the steps' log
   assert.deepEqual(st.repo, { name: "app", branch: "agent/r-1-0a1b", commit: "c0ffee" });
   assert.deepEqual(stepOf({ repo: { name: "app", branch: "agent/x" } }, undefined, 0, 1).repo, { name: "app", branch: "agent/x" }, "nothing changed: no commit");
   assert.equal(stepOf({}, undefined, 0, 1).repo, undefined);
+});
+
+test("a node's schema: the same $id in two steps, each on its own", () => {
+  for (const type of ["integer", "string"]) {
+    const schema = { $id: "https://example.com/answer", type: "object", properties: { n: { type } } };
+    assert.equal(schemaError(schema), "");
+    assert.deepEqual(check(schema, { n: type === "integer" ? 1 : "one" }), []);
+  }
+});
+
+test("a file that cannot be written fails its step, and not the server", async () => {
+  const files = await fileServer({ "a.txt": "aaa" });
+  try {
+    await assert.rejects(fetchAll(files.refs(), path.join(os.tmpdir(), "no-such-folder", "in"), 1 << 20, new AbortController().signal), (e: Error) => e instanceof StepError && /a\.txt: it cannot be written/.test(e.message));
+  } finally {
+    await files.close();
+  }
+});
+
+test("collect: out/ itself is never a link", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "collect-"));
+  fs.mkdirSync(path.join(dir, "elsewhere"));
+  fs.writeFileSync(path.join(dir, "elsewhere", "key"), "x");
+  fs.symlinkSync(path.join(dir, "elsewhere"), path.join(dir, "out"));
+  assert.deepEqual(collect(path.join(dir, "out"), 5, 1 << 20), { files: [], skipped: [] });
+  assert.equal(collect(path.join(dir, "elsewhere"), 5, 1 << 20).files.length, 1);
+});
+
+test("the steps' file is the server's alone", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "steps-")), "steps.json");
+  // One an earlier version left open to all.
+  fs.writeFileSync(file, "[]", { mode: 0o644 });
+  fs.writeFileSync(`${file}.tmp`, "", { mode: 0o644 });
+  new StepLog({ file }).add({ at: new Date().toISOString(), seconds: 1, project: "demo" });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });

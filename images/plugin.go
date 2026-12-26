@@ -36,8 +36,11 @@ type Plugin struct {
 	// hands at most its [pipelines] max_plugin_files, so the two go up
 	// together.
 	maxFiles int
-	client   *http.Client
-	log      *slog.Logger
+	// slots holds a token for each image being converted, by any call: the
+	// memory of the container is sized on IMAGES_WORKERS of them.
+	slots  chan struct{}
+	client *http.Client
+	log    *slog.Logger
 }
 
 const convertSchema = `{"type": "object", "required": ["files"], "properties": {
@@ -180,13 +183,17 @@ func (p *Plugin) handleConvert(ctx context.Context, req mcp.CallToolRequest) (*m
 	left := p.maxCallBytes
 	errFull := fmt.Errorf("the files this call gives back would pass %d MiB (IMAGES_MAX_CALL_MIB): convert it in another call", p.maxCallBytes>>20)
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, p.workers)
 	for i, r := range list {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			select {
+			case p.slots <- struct{}{}:
+			case <-ctx.Done():
+				items[i] = item{res: Result{Name: r.Name, FromBytes: r.Size}, err: ctx.Err()}
+				return
+			}
+			defer func() { <-p.slots }()
 			mu.Lock()
 			full := left <= 0
 			mu.Unlock()

@@ -24,6 +24,12 @@ const scenarios: Record<string, Reply[]> = {
       "for p in /proc/[0-9]*; do [ \"$(stat -c %u $p)\" = 0 ] && cat $p/environ >/dev/null 2>&1 && echo ROOT-ENVIRON-READABLE; done; true",
       "echo key-in-env=${PI_TEST_KEY:-none} token-in-env=${GOSIDIAN_PLUGIN_TOKEN:-none} mcp-token-in-env=${GOSIDIAN_MCP_TOKEN:-none}",
       "echo hi > out/ok.txt",
+      "mv out out-moved 2>/dev/null && echo OUT-MOVED || echo out-stays",
+      // What only the slot's user reads, and what it leaves where every
+      // step may look.
+      "mkdir -m 700 out/mine && echo own > out/mine/own.txt && chmod 600 out/mine/own.txt",
+      "mkdir closed && echo x > closed/f && chmod 500 closed",
+      "echo left > /tmp/left-by-a-step; mkdir -m 700 /dev/shm/left-by-a-step",
       "ln -s /etc/passwd out/link.txt",
       "nohup sleep 300 >/dev/null 2>&1 &",
       "echo done-bash",
@@ -112,7 +118,8 @@ if (r.isError) fail.push(`the step failed: ${r.content?.[0]?.text}`);
 if (!/uid=1000[1-8]/.test(s1)) fail.push("pi did not run as a slot's user");
 if (/READABLE/.test(s1)) fail.push("pi read the environment of a root process");
 if (!/key-in-env=none token-in-env=none mcp-token-in-env=none/.test(s1)) fail.push("the key or a token reached pi's environment");
-if (files.join() !== "/ok.txt") fail.push(`the files given back: ${files.join()}`);
+if (!/out-stays/.test(s1) || /OUT-MOVED/.test(s1)) fail.push("pi replaced out/");
+if (files.sort().join() !== "/mine-own.txt,/ok.txt") fail.push(`the files given back: ${files.join()}`);
 
 // 2. gosidian's MCP: pi reaches it with the call's token, which is in its
 // environment only, and its configuration stays the server's.

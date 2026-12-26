@@ -65,16 +65,19 @@ plugin keeps what matters out of reach:
 
 - **The key never reaches pi.** pi talks to a proxy of the plugin on
   127.0.0.1 with a token valid for its step only. The proxy adds the key,
-  and the preset's body (the routing), keeps each request within the
-  step's token budget, and counts the usage.
+  and the preset's body (the routing), forwards only the chat completions
+  of the step's model, keeps each request within the step's token budget,
+  and counts the usage.
 - **pi runs as another user.** The server runs as root with only the
   `SETUID` and `SETGID` capabilities. It runs pi as the user of its slot
-  (`agent1` to `agent8`, uid 10001 up), who reads neither the server's
-  environment (the key, the plugin's token) nor the files only root reads.
+  (`agent1` to `agent8`, uid and group 10001 up), who reads neither the
+  server's environment (the key, the plugin's token), the files only root
+  reads, nor the folder of another slot's step.
   A limit of the step, or the call's cancellation, stops pi at once: the
   server, without `CAP_KILL`, signals it as that user. At the end of a
   step that user's processes are stopped, those a tool left behind
-  included.
+  included, and what it left in `/tmp`, `/var/tmp` and `/dev/shm`, which
+  every step sees, is removed.
 - **The files given back are files.** A link in `out/` (made with bash) is
   skipped: the server reads only regular files of one link.
 - **pi's configuration is the server's.** Its folder holds the files the
@@ -105,7 +108,7 @@ plugin keeps what matters out of reach:
 ```yaml
 services:
   pi-openrouter:
-    image: ghcr.io/daniele-chiappa/gosidian-pi:0.4.9
+    image: ghcr.io/daniele-chiappa/gosidian-pi:0.4.10
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${PI_OPENROUTER_TOKEN:?}
@@ -318,7 +321,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.4.9 --build-context kit=agent-kit -t gosidian-pi:0.4.9 pi/
+docker build --build-arg VERSION=0.4.10 --build-context kit=agent-kit -t gosidian-pi:0.4.10 pi/
 pi/scripts/test.sh                # types and tests in the image's Node, with git
 pi/scripts/separation-test.sh     # the image as in production: users, secrets, links, leftovers, a repository, gosidian's MCP
 ```

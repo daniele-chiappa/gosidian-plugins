@@ -4,6 +4,17 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.5.13] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **LibreOffice past `DOCLING_OFFICE_TIMEOUT` is stopped whole**: its
+  `soffice.bin` went on with the document, with its memory, after the call
+  had failed.
+- **At most four converters stay in memory**: each value of `images_scale`
+  ever asked kept docling's models loaded once more, 460 MiB each.
+
 ## [0.5.12] — 2026-12-22
 
 transformers past its advisory; nothing changes for gosidian. The manifest

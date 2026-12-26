@@ -91,14 +91,14 @@ describe('the changes of a role', () => {
     expect(setOp(role('dev'), live('dev'), 'tools', null)).toBeNull();
   });
 
-  it('takes the sub-agents away, and says none over a profile that names some', () => {
-    const x = 'esempio/agents/lettore.md';
-    expect(setOp(role('dev'), live('dev'), 'agents', [x])).toEqual({ op: 'set', role: 'dev', field: 'agents', value: [x] });
-    const has = { ...role('rev'), agents: [x] };
+  it.each(['skills', 'agents'] as const)('takes the %s away, and says none over a profile that names some', (f) => {
+    const x = `esempio/${f}/lettore.md`;
+    expect(setOp(role('dev'), live('dev'), f, [x])).toEqual({ op: 'set', role: 'dev', field: f, value: [x] });
+    const has = { ...role('rev'), [f]: [x] };
     // The block's own, without a profile's: the field goes away.
-    expect(setOp(has, { ...live('rev'), fields: ['agents'] }, 'agents', [])).toEqual({ op: 'set', role: 'rev', field: 'agents', value: null });
+    expect(setOp(has, { ...live('rev'), fields: [f] }, f, [])).toEqual({ op: 'set', role: 'rev', field: f, value: null });
     // Its profile's: the block says none.
-    expect(setOp(has, live('rev'), 'agents', [], true)).toEqual({ op: 'set', role: 'rev', field: 'agents', value: [] });
+    expect(setOp(has, live('rev'), f, [], true)).toEqual({ op: 'set', role: 'rev', field: f, value: [] });
   });
 
   it('delegates once, never to itself', () => {

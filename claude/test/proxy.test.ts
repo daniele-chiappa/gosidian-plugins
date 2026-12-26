@@ -6,6 +6,8 @@
 // and the list of models answered by the proxy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { AnthropicProxy, MessageUsage, mergeBeta, upstreamsOf, type Tokens } from "../src/proxy.ts";
 import type { Auth } from "../src/preset.ts";
 import { mockAPI, USAGE } from "./mock-api.ts";
@@ -197,6 +199,31 @@ test("the token is in no log and no answer", async () => {
     for (const s of [...t.logs, ...seen]) assert.ok(!s.includes(TOKEN), `the token leaked: ${s.slice(0, 200)}`);
   } finally {
     await t.api.close();
+  }
+});
+
+test("an answer the step cuts short counts for what it said", async () => {
+  // An API that says the input's tokens and then goes on writing.
+  const api = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(`event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 7000, output_tokens: 1 } } })}\n\n`);
+  });
+  await new Promise<void>((ok) => api.listen(0, "127.0.0.1", ok));
+  const proxy = new AnthropicProxy([{ name: "ep", url: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, auth: "none", credential: "" }]);
+  await proxy.listen();
+  try {
+    let used = 0;
+    const g = proxy.grant({ endpoint: "ep", left: () => 10_000 - used, usage: (n) => (used += n) });
+    const ac = new AbortController();
+    const r = await fetch(proxy.url + "/v1/messages", { method: "POST", headers: { "x-api-key": g.key }, body: "{}", signal: ac.signal });
+    await r.body!.getReader().read();
+    ac.abort();
+    for (let i = 0; i < 100 && used === 0; i++) await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(used, 7001);
+  } finally {
+    await proxy.close();
+    api.closeAllConnections();
+    api.close();
   }
 });
 

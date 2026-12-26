@@ -4,6 +4,23 @@ The changes of the `preview` plugin, newest first. A tag
 `preview/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-preview:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.1.10] — 2026-12-26
+
+What a review of the code found, and hono at the version that fixes its
+latest advisory. The manifest is the same but for the version.
+
+### Security
+- **hono** 4.13.18 → 4.13.26, which the MCP SDK brings in
+  (GHSA-fchq-xxfc-3c5m, CVE-2026-154431, low): its AWS Lambda adapters put
+  the `Host` header into the request URL without a check. The plugin does
+  not use them: hono is there for the SDK's HTTP transport only.
+
+### Fixed
+- A reader who goes away before a file's end no longer leaves it open on
+  the server, until it could open no more.
+- A zip that cannot be written (a full disk) fails its publish, with the
+  reason, and no longer stops the plugin.
+
 ## [0.1.9] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

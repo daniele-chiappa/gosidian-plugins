@@ -4,6 +4,18 @@ The changes of the `images` plugin, newest first. A tag
 `images/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-images:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.11] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **A WebP keeps its colour profile** with `strip_metadata` (the default),
+  as a PNG did: an image in Display P3 or Adobe RGB showed other colours. A
+  WebP of an image with a profile weighs that much more.
+- `IMAGES_WORKERS` counts the images of every call together, as the memory
+  the README gives for them: each call had its own. A canceled call no
+  longer waits for its turn.
+
 ## [0.2.10] — 2026-12-22
 
 The image built again with Alpine's security fixes; nothing changes in the

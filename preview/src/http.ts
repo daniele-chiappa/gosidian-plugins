@@ -9,6 +9,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import type { Preset } from "./preset.ts";
 import { ID, type Store } from "./store.ts";
 import { typeOf } from "./zip.ts";
@@ -172,9 +173,9 @@ export function handler(o: ServeOptions): http.RequestListener {
       fs.closeSync(fd);
       return void res.end();
     }
-    const s = fs.createReadStream("", { fd });
-    s.on("error", () => res.destroy());
-    s.pipe(res);
+    // pipeline, not pipe: a reader who goes away before the end must not
+    // leave the file open.
+    pipeline(fs.createReadStream("", { fd }), res, () => {});
   };
 }
 

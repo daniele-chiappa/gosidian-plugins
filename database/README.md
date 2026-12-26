@@ -87,6 +87,10 @@ a value, which it must equal, or an object of operators:
 {"doc": "guide/pane.md", "meta": {"status": "active", "since": {"lte": 1791970000}, "kind": {"in": ["text", "table"]}}}
 ```
 
+`update` and `delete` refuse an empty list in `doc`, `parent` or `level`,
+and in `ids`: it sets no condition, and the other fields alone would choose
+the chunks.
+
 A key with operators, and a key `update` sets, are letters, digits, `_`
 and `-`.
 
@@ -431,7 +435,7 @@ CREATE ROLE "q_rag" LOGIN PASSWORD '…';
 ```yaml
 services:
   vec-pg:
-    image: ghcr.io/daniele-chiappa/gosidian-database:0.7.0
+    image: ghcr.io/daniele-chiappa/gosidian-database:0.7.1
     environment:
       DB_NAME: vec-pg                 # the name gosidian registers it with
       GOSIDIAN_PLUGIN_TOKEN: ${VEC_PG_TOKEN}

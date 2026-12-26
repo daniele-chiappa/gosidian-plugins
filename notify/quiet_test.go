@@ -175,3 +175,45 @@ func TestGroupingAtTheSameTime(t *testing.T) {
 }
 
 var _ = regexp.MustCompile
+
+// TestQuietHoursChannelDown: a channel that is not there when the quiet
+// hours end does not lose what they held: the digest and the question go
+// once it is back, on that channel only; a refusal for good drops them.
+func TestQuietHoursChannelDown(t *testing.T) {
+	f := newFakes(t)
+	p := quietPreset(t, f, "", "Europe/Rome")
+	ta := startApp(t, p, appOpts{now: at("23:00")})
+	ok(t, ta, "send", map[string]any{"to": "alice", "title": "Run fallita", "channels": []any{"telegram", "ntfy"}})
+	q := ok(t, ta, "ask", map[string]any{"to": "alice", "title": "Merge?", "choices": []any{"yes", "no"}, "resume_url": resumeURL(f.gs.URL), "channels": []any{"telegram"}})
+	eq(t, q.Counts.Held, 1)
+	// Telegram answers 500 to each send, tried twice: the digest, the
+	// question.
+	down := fake.TgFail{Code: 500, Description: "Internal Server Error"}
+	f.tg.Fail("sendMessage", down, down, down, down)
+	ta.setNow(at("07:00", "2026-10-21"))
+	ta.tick()
+	eq(t, last(ntfyBy(f, "alice-topic"))["title"], "1 notifications while quiet")
+	func() { defer ta.lock()(); eq(t, len(ta.data().Held), 2) }()
+	calls := len(tgTo(f, "sendMessage", 1001))
+	// Not at the next tick: a minute after, and across a restart.
+	ta.tick()
+	eq(t, len(tgTo(f, "sendMessage", 1001)), calls)
+	ta.stop()
+	ta = startApp(t, p, appOpts{now: at("07:01", "2026-10-21")})
+	ta.tick()
+	got := tgTo(f, "sendMessage", 1001)[calls:]
+	eq(t, len(got), 2)
+	eq(t, got[0].Body["text"], "1 notifications while quiet\n\n23:00 Run fallita")
+	eq(t, S(got[1].Body, "text"), "Merge?")
+	check(t, J(got[1].Body, "reply_markup") != nil, "the question has its buttons")
+	eq(t, len(ntfyBy(f, "alice-topic")), 1, "ntfy had its digest")
+	func() { defer ta.lock()(); eq(t, len(ta.data().Held), 0) }()
+
+	// A chat that is not there is not tried again.
+	ta.setNow(at("23:00", "2026-10-21"))
+	ok(t, ta, "send", map[string]any{"to": "alice", "title": "x", "channels": []any{"telegram"}})
+	f.tg.Fail("sendMessage", fake.TgFail{Code: 400, Description: "Bad Request: chat not found"})
+	ta.setNow(at("07:00", "2026-10-22"))
+	ta.tick()
+	func() { defer ta.lock()(); eq(t, len(ta.data().Held), 0) }()
+}

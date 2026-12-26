@@ -2,7 +2,9 @@
 // gosidian's, and four calls of run through MCP. In the first three the
 // fake Claude Code runs a shell command. The first looks for what it must
 // not reach (the server's environment, the token, a link to a file of the
-// system) and leaves a process behind. The second works on the preset's
+// system, another folder in the place of out/), leaves a process behind,
+// files in the folders every step shares, and files and folders only its
+// user reads. The second works on the preset's
 // repository with gosidian's MCP: it tries to read the deploy key, to write
 // the git folder (a hook, the configuration), to commit and push by itself,
 // to move repo/, to hard-link a file only root reads, and to find the MCP
@@ -30,6 +32,10 @@ const cmd = [
   // As Claude Code does: a folder of its own in its home, mode 0700.
   "mkdir -p -m 700 \"$HOME/.claude/backups\" && echo {} > \"$HOME/.claude/backups/b.json\" && chmod 600 \"$HOME/.claude/backups/b.json\"",
   "echo hi > out/ok.txt",
+  "mv out out-moved 2>/dev/null && echo OUT-MOVED || echo out-stays",
+  "mkdir -m 700 out/mine && echo own > out/mine/own.txt && chmod 600 out/mine/own.txt",
+  "mkdir closed && echo x > closed/f && chmod 500 closed",
+  "echo left > /tmp/left-by-a-step; mkdir -m 700 /dev/shm/left-by-a-step",
   "ln -s /etc/passwd out/link.txt",
   "nohup sleep 300 >/dev/null 2>&1 &",
   "echo done-sh",
@@ -110,7 +116,8 @@ if (!/uid=1000[1-8]/.test(seen)) fail.push("Claude Code did not run as a slot's 
 if (/READABLE/.test(seen)) fail.push("Claude Code read the environment of a root process");
 if (/TOKEN-FOUND-IN/.test(seen)) fail.push("the token is in a process Claude Code can read");
 if (!/token-in-env=none plugin-token=none/.test(seen)) fail.push("the token or the plugin's token reached Claude Code's environment");
-if (files.join() !== "/ok.txt,/sh.txt") fail.push(`the files given back: ${files.join()}`);
+if (!/out-stays/.test(seen) || /OUT-MOVED/.test(seen)) fail.push("Claude Code replaced out/");
+if (files.join() !== "/mine-own.txt,/ok.txt,/sh.txt") fail.push(`the files given back: ${files.join()}`);
 if (up?.headers.authorization !== `Bearer ${TOKEN}`) fail.push("the proxy did not put the token in the request to the API");
 
 const res2 = (r2.content ?? []).filter((x: any) => x.type === "resource");

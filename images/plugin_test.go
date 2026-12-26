@@ -6,18 +6,22 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
 func testPlugin() *Plugin {
-	return &Plugin{conv: testConverter(), workers: 2, maxBytes: 8 << 20, maxCallBytes: 64 << 20, maxFiles: 100, client: http.DefaultClient,
+	return &Plugin{conv: testConverter(), workers: 2, slots: make(chan struct{}, 2), maxBytes: 8 << 20, maxCallBytes: 64 << 20, maxFiles: 100, client: http.DefaultClient,
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), token: "secret"}
 }
 
@@ -230,5 +234,52 @@ func TestHandleConvert_MaxFiles(t *testing.T) {
 	}
 	if !res.IsError || !strings.Contains(textOf(res), "IMAGES_MAX_FILES") {
 		t.Errorf("two files under a cap of one: %s", textOf(res))
+	}
+}
+
+// IMAGES_WORKERS counts the images of every call together: two calls at
+// once do not convert twice as many. The files are no images, so the test
+// needs no program: a file is read inside its turn.
+func TestHandleConvert_WorkersOfAllCalls(t *testing.T) {
+	var now, most atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := now.Add(1)
+		defer now.Add(-1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(30 * time.Millisecond)
+		_, _ = w.Write([]byte("no image"))
+	}))
+	defer srv.Close()
+	p := testPlugin()
+	call := func(ctx context.Context) {
+		var refs []any
+		for i := range 4 {
+			refs = append(refs, map[string]any{"name": fmt.Sprintf("%d.png", i), "url": srv.URL})
+		}
+		if _, err := p.handleConvert(ctx, convertReq(map[string]any{"files": refs})); err != nil {
+			t.Error(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { call(context.Background()) })
+	}
+	wg.Wait()
+	if n := most.Load(); n != 2 {
+		t.Errorf("%d images at once, with 2 workers", n)
+	}
+
+	// A call that waits for its turn ends when it is canceled.
+	p.slots <- struct{}{}
+	p.slots <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { call(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("a canceled call still waits for its turn")
 	}
 }

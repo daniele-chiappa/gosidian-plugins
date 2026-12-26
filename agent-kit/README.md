@@ -40,7 +40,8 @@ docker build --build-context kit=agent-kit -t gosidian-claude claude/
 - `Workspace.checkout` (git.ts): a repository at a branch, a tag or a
   commit, detached, for a step that runs on its files and commits nothing.
 - `exec.ts`: a command of the server: arguments as a list, no shell, an
-  environment of its own, a time limit.
+  environment of its own, a time limit, at which it ends with what it
+  started (git's ssh).
 - `signal.ts`: the signals to a step's processes. The server runs as root
   with only `CAP_SETUID` and `CAP_SETGID`: without `CAP_KILL` it may not
   signal the slot's user, so a shell it starts as that user sends the
@@ -48,7 +49,12 @@ docker build --build-context kit=agent-kit -t gosidian-claude claude/
   at a limit, SIGTERM then SIGKILL), `killUser` every process of the
   slot's user (the end of a step). Without a slot's user (a server that
   is not root, as in the tests) the server signals the group itself.
+- `slot.ts`: a step's folder, which only its slot's group enters
+  (`makeRoot`); the files its user made for itself alone, opened to the
+  server, which runs without `CAP_DAC_OVERRIDE` (`openToServer`); and its
+  removal, with what the step left in `/tmp`, `/var/tmp` and `/dev/shm`
+  (`removeStep`).
 
-Tests: `npm ci && npm run check && npm test` (they need `git`). The test
-of `signal.ts` as a slot's user runs only as root; that root without
-`CAP_KILL` stops the agent, the plugins' separation tests check.
+Tests: `npm ci && npm run check && npm test` (they need `git`). The tests
+of `signal.ts` and `slot.ts` as a slot's user run only as root; that root
+without `CAP_KILL` stops the agent, the plugins' separation tests check.

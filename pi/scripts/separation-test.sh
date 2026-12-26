@@ -89,11 +89,11 @@ docker run --rm --name pi-harness-$$ --network "$NET" --network-alias pi-harness
 	-v "$DIR":/app:ro -v "$DIR/../agent-kit":/agent-kit:ro -v "$DIR/node_modules":/h/node_modules:ro \
 	-v "$DIR/scripts/separation-harness.ts":/h/harness.ts:ro -v "$TMP/out":/out -w /h \
 	"$NODE" node /h/harness.ts
-left=$(docker exec pi-plugin-$$ sh -c 'ls /tmp/gosidian-pi | wc -l; ps -o user= | grep -c "^agent" || true' | tr '\n' ' ')
+left=$(docker exec pi-plugin-$$ sh -c 'ls /tmp/gosidian-pi | wc -l; ps -o user= | grep -c "^agent" || true; ls -d /tmp/left* /dev/shm/left* 2>/dev/null | wc -l' | tr '\n' ' ')
 case "$left" in
-"0 0 ") echo "ok: the steps left no folder and no process" ;;
+"0 0 0 ") echo "ok: the steps left no folder and no process" ;;
 *)
-	echo "FAIL: after the steps, folders and agent processes: $left" >&2
+	echo "FAIL: after the steps, folders, agent processes and files in the shared folders: $left" >&2
 	docker exec pi-plugin-$$ ps -o pid,user,args >&2
 	exit 1
 	;;

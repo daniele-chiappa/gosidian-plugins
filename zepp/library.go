@@ -155,7 +155,15 @@ func (l *Library) ensureAuth(ctx context.Context) error {
 // findRegion tries Zepp's regions with a probe of a day's summary, which
 // imports nothing: the first that answers without an error holds the
 // account. A network error ends the search, as it would end every probe.
-func (l *Library) findRegion(ctx context.Context, userID string) (string, error) {
+func (l *Library) findRegion(ctx context.Context, userID string) (host string, err error) {
+	// A probe reads its region in auth.json. A search that does not end
+	// leaves none there: the next sync would take the last one tried for
+	// the account's, and every one after it.
+	defer func() {
+		if err != nil {
+			_ = os.Remove(l.authPath())
+		}
+	}()
 	tried := map[string]string{}
 	for _, host := range l.set.regionChoices() {
 		if err := l.writeAuth(userID, host); err != nil {
@@ -170,7 +178,6 @@ func (l *Library) findRegion(ctx context.Context, userID string) (string, error)
 			return host, nil
 		}
 		if errCode == "err.core.network" {
-			_ = os.Remove(l.authPath())
 			return "", errors.New("Zepp could not be reached: check the container's network (it needs HTTPS to api-mifit*.zepp.com and *.huami.com)")
 		}
 		if errCode == "" {
@@ -178,7 +185,6 @@ func (l *Library) findRegion(ctx context.Context, userID string) (string, error)
 		}
 		tried[host] = errCode
 	}
-	_ = os.Remove(l.authPath())
 	return "", fmt.Errorf("no region of Zepp took the App Token (%v): get a new one at watchface.zepp.com, or set ZEPP_REGION_HOST", tried)
 }
 

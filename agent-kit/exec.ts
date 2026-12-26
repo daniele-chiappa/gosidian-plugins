@@ -9,12 +9,17 @@ export interface ExecOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   input?: string;
+  // maxOutput caps what is kept of stdout and of stderr, in bytes; default
+  // 4 MiB.
+  maxOutput?: number;
 }
 
 export interface ExecResult {
   code: number;
   stdout: string;
   stderr: string;
+  // cut: the command said more than maxOutput, and the rest is lost.
+  cut: boolean;
 }
 
 const MAX_OUTPUT = 4 << 20;
@@ -32,17 +37,41 @@ export async function exec(cmd: string, args: string[], o: ExecOptions): Promise
   return r;
 }
 
-// run runs cmd and gives its code and output, whatever the code.
+// run runs cmd and gives its code and output, whatever the code. Past its
+// time, or when the call is canceled, cmd ends with every process it started
+// (git's ssh), which would else hold its output open; a call canceled already
+// starts nothing.
 export function run(cmd: string, args: string[], o: ExecOptions): Promise<ExecResult> {
+  if (o.signal?.aborted) return Promise.resolve({ code: 128, stdout: "", stderr: "canceled", cut: false });
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: [o.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
+    // detached: a process group of its own, which stop ends whole.
+    const child = spawn(cmd, args, { cwd: o.cwd, env: o.env, detached: true, stdio: [o.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    const max = o.maxOutput ?? MAX_OUTPUT;
     let done = false;
-    const keep = (s: string, add: Buffer) => (s.length < MAX_OUTPUT ? s + add.toString("utf8") : s);
-    child.stdout!.on("data", (b: Buffer) => (stdout = keep(stdout, b)));
-    child.stderr!.on("data", (b: Buffer) => (stderr = keep(stderr, b)));
-    const stop = () => child.kill("SIGKILL");
+    let cut = false;
+    // The bytes, decoded once whole: a read may end inside a character.
+    const keep = (from: NodeJS.ReadableStream) => {
+      const parts: Buffer[] = [];
+      let size = 0;
+      from.on("data", (b: Buffer) => {
+        if (size + b.length > max) {
+          cut = true;
+          b = b.subarray(0, max - size);
+        }
+        if (b.length) parts.push(b);
+        size += b.length;
+      });
+      return () => Buffer.concat(parts).toString("utf8");
+    };
+    const stdout = keep(child.stdout!);
+    const stderr = keep(child.stderr!);
+    const stop = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // ended meanwhile
+      }
+    };
     const timer = o.timeoutMs ? setTimeout(stop, o.timeoutMs) : undefined;
     o.signal?.addEventListener("abort", stop, { once: true });
     const end = (f: () => void) => {
@@ -53,7 +82,7 @@ export function run(cmd: string, args: string[], o: ExecOptions): Promise<ExecRe
       f();
     };
     child.on("error", (err) => end(() => reject(err)));
-    child.on("close", (code, sig) => end(() => resolve({ code: code ?? (sig ? 128 : 1), stdout, stderr })));
+    child.on("close", (code, sig) => end(() => resolve({ code: code ?? (sig ? 128 : 1), stdout: stdout(), stderr: stderr(), cut })));
     if (child.stdin) {
       // A command that stops reading early closes the pipe: what it did
       // not read is its business, its code says the rest.

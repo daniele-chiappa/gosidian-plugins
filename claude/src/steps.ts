@@ -57,7 +57,10 @@ export class StepLog {
     const tmp = `${this.file}.tmp`;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify(this.steps));
+      // The server's alone: a step's error may quote its answer, and the
+      // steps of every project are here.
+      fs.rmSync(tmp, { force: true });
+      fs.writeFileSync(tmp, JSON.stringify(this.steps), { mode: 0o600 });
       fs.renameSync(tmp, this.file);
     } catch (e) {
       this.log?.("writing the steps' file failed", { error: (e as Error).message });

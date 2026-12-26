@@ -11,6 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { Ajv } from "ajv";
 import { META } from "./kit/contract.ts";
 import { RepoError, Workspace } from "./kit/git.ts";
+import { openToServer, removeStep } from "./kit/slot.ts";
 import { envError, MAX_ENV, nodeSchema, type Preset } from "./preset.ts";
 import { collect, fetchAll, refsOf, StepError, type OutFile } from "./files.ts";
 import { runRemote } from "./remote.ts";
@@ -198,6 +199,8 @@ export async function runStep(env: Env, args: Record<string, unknown>, signal: A
       ran = await runLocal(env, s, dirs, user, signal);
     }
     if (ran.canceled) throw new StepError("the call was canceled");
+    // What the script wrote for itself alone is the server's to read too.
+    if (!host) await openToServer([dirs.out], user);
     const { files, skipped } = collect(ran.out, env.maxOutFiles, env.maxOutBytes);
     const skip = [...(ran.skipped ?? []), ...skipped];
     const output: Record<string, unknown> = {
@@ -215,7 +218,8 @@ export async function runStep(env: Env, args: Record<string, unknown>, signal: A
     };
     return { output, files, ...(s.fail_on_error ? errorOf(ran, s) : {}) };
   } finally {
-    removeStep(dirs, user, env.log);
+    // A project's cache is a link: it stays.
+    await removeStep(dirs.root, [dirs.home, dirs.tmp, dirs.work, dirs.out, dirs.cache], user, env.log);
   }
 }
 
@@ -403,33 +407,6 @@ function kill(pid: number | undefined, sig: NodeJS.Signals, user?: { uid: number
     process.kill(-pid, sig);
   } catch {
     // gone already
-  }
-}
-
-// The step's user empties what it wrote: its folders, a read-only one
-// too (Go's module cache); the server removes the rest.
-const EMPTY = 'chmod -R u+rwX -- "$@" 2>/dev/null; for d in "$@"; do rm -rf -- "$d"/* "$d"/.[!.]* "$d"/..?* 2>/dev/null; done; true';
-
-// removeStep removes a step's folder. The server, root without
-// CAP_DAC_OVERRIDE, can neither read nor empty a folder the script made
-// with mode 0700, or 0555: the step's user empties its folders first (a
-// project's cache, a link, stays). A folder left behind is logged; it
-// never fails the step, whose result is made.
-function removeStep(d: Dirs, user: { uid: number; gid: number } | undefined, log: Env["log"]): void {
-  const own = [d.home, d.tmp, d.work, d.cache].filter((x) => {
-    try {
-      return fs.lstatSync(x).isDirectory();
-    } catch {
-      return false;
-    }
-  });
-  if (own.length) {
-    spawnSync("/bin/sh", ["-c", EMPTY, "sh", ...own], { env: { PATH: "/usr/bin:/bin" }, cwd: "/", stdio: "ignore", timeout: 120_000, ...(user ?? {}) });
-  }
-  try {
-    fs.rmSync(d.root, { recursive: true, force: true });
-  } catch (e) {
-    log("a step's folder was left behind", { dir: d.root, error: (e as Error).message });
   }
 }
 

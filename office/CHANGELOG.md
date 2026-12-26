@@ -4,6 +4,17 @@ The changes of the `office` plugin, newest first. A tag `office/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-office:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.1] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **Unticking the last skill a role has from its profile** did nothing:
+  the box went empty and the team stayed as it was. The change now writes
+  `skills: []` in the role, none, as unticking the last sub-agent does;
+  **Use the profile's** takes it back. It needs gosidian after 2.196.1: on
+  an earlier one the draft counts the change and the skills stay.
+
 ## [0.2.0] — 2026-12-24
 
 ### Added

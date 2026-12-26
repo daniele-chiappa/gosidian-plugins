@@ -99,6 +99,9 @@ func (t *tickets) get(id string) (ticket, bool) {
 	defer t.mu.Unlock()
 	tk, ok := t.m[id]
 	if ok && t.now().After(tk.expires) {
+		if tk.local != "" {
+			_ = os.Remove(tk.local)
+		}
 		delete(t.m, id)
 		return ticket{}, false
 	}

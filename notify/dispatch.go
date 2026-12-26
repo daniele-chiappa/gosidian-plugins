@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -72,6 +73,8 @@ type Entry struct {
 	// when the held question goes.
 	Image string
 	Note  string
+	// again: the send failed, and a later one may work.
+	again bool
 }
 
 func (en Entry) toJS() any {
@@ -436,7 +439,12 @@ func (e *Env) finish(d Dest, out Outgoing, slots []*slot, q *Question) []Entry {
 			e.unreserve(d, s.c)
 			msg := redact(s.err.Error())
 			e.Log("a send failed", "to", d.Key, "channel", s.c, "error", msg)
-			entries = append(entries, Entry{To: d.Key, Channel: s.c, Status: "failed", Error: msg})
+			var r retryable
+			later := false
+			if errors.As(s.err, &r) {
+				later, _ = r.retryAfter()
+			}
+			entries = append(entries, Entry{To: d.Key, Channel: s.c, Status: "failed", Error: msg, again: later})
 			continue
 		}
 		if s.sent.Telegram != nil && q != nil {
@@ -766,15 +774,36 @@ func (e *Env) knownDest(key string) (Dest, bool) {
 	return Dest{}, false
 }
 
+// heldTries is how many times what the quiet hours held is sent again when
+// its channel is not there: 1, 2, 4… minutes after, an hour apart at most,
+// so for some hours.
+const heldTries = 10
+
+// holdAgain keeps what did not go on a channel, for a later try. Locked.
+func (e *Env) holdAgain(h *Held, c string) bool {
+	if h.Tries >= heldTries {
+		e.Log("held: not sent after many tries, dropped", "to", h.Dest, "channel", c, "tries", h.Tries)
+		return false
+	}
+	x := *h
+	x.Channels = []string{c}
+	x.Next = e.Now() + min(int64(60_000)<<h.Tries, hour)
+	x.Tries++
+	e.Store.Data.Held = append(e.Store.Data.Held, &x)
+	e.save()
+	return true
+}
+
 // release sends what the quiet hours held, to each destination whose quiet
-// hours are over: one digest a channel, then each question still open.
+// hours are over: one digest a channel, then each question still open. What
+// does not go because its channel is not there stays held, for a later try.
 // Locked.
 func (e *Env) release(ctx context.Context, question func(q *Question, d Dest) Outgoing) {
 	data := e.Store.Data
 	now := e.Now()
 	var keys []string
 	for _, h := range data.Held {
-		if !contains(keys, h.Dest) {
+		if h.Next <= now && !contains(keys, h.Dest) {
 			keys = append(keys, h.Dest)
 		}
 	}
@@ -791,11 +820,11 @@ func (e *Env) release(ctx context.Context, question func(q *Question, d Dest) Ou
 		}
 		var items []*Held
 		for _, h := range data.Held {
-			if h.Dest == key {
+			if h.Dest == key && h.Next <= now {
 				items = append(items, h)
 			}
 		}
-		data.Held = filterHeld(data.Held, func(h *Held) bool { return h.Dest != key })
+		data.Held = filterHeld(data.Held, func(h *Held) bool { return h.Dest != key || h.Next > now })
 		dropped := data.Dropped[key]
 		delete(data.Dropped, key)
 		e.save()
@@ -806,6 +835,7 @@ func (e *Env) release(ctx context.Context, question func(q *Question, d Dest) Ou
 			}
 		}
 		avail := e.channelsOf(d, nil)
+		said, again := false, false
 		for _, c := range channelNames {
 			var its []*Held
 			for _, h := range plain {
@@ -822,6 +852,21 @@ func (e *Env) release(ctx context.Context, question func(q *Question, d Dest) Ou
 				kv = append(kv, "error", entries[0].Error)
 			}
 			e.Log("digest sent", kv...)
+			if !entries[0].again {
+				said = true
+				continue
+			}
+			for _, h := range its {
+				again = e.holdAgain(h, c) || again
+			}
+		}
+		// The count of those lost goes with the first digest that goes.
+		if again && !said && dropped > 0 {
+			if data.Dropped == nil {
+				data.Dropped = map[string]int{}
+			}
+			data.Dropped[key] += dropped
+			e.save()
 		}
 		for _, h := range items {
 			if h.Question == "" {
@@ -842,6 +887,9 @@ func (e *Env) release(ctx context.Context, question func(q *Question, d Dest) Ou
 			for _, en := range entries {
 				if en.Status == "sent" {
 					sent = append(sent, en.Channel)
+				}
+				if en.again && q.Status == "open" {
+					e.holdAgain(h, en.Channel)
 				}
 			}
 			e.Log("held question sent", "to", key, "question", q.ID, "sent", sent)

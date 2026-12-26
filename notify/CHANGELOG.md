@@ -4,6 +4,21 @@ The changes of the `notify` plugin, newest first. A tag `notify/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-notify:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.4.2] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **An answer is handed to its run for as long as the question waits**: with
+  gosidian away for some three hours the plugin gave up, and the run never
+  had it.
+- **What quiet hours held is sent when the channel is back**: with the
+  channel down at the end of the quiet hours, the digest and the questions
+  held were lost.
+- `email` with an address as `host` works with `security` `tls` and
+  `starttls`: the certificate is checked for that address, and every mail
+  failed before.
+
 ## [0.4.1] — 2026-12-24
 
 ### Fixed

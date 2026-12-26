@@ -26,7 +26,7 @@ settings:
 | `files` | one image, or a list of up to 100: vault paths, or entries with a `path` as `in.list` gives them. gosidian hands them by reference |
 | `format` | `png` (default), `webp`, or `keep`: optimized in its own format, a PNG with oxipng, the others as they are. An image of 16 bits a sample comes back a PNG also when WebP is asked: WebP holds 8 |
 | `max_side` | scale the longer side down to this many pixels (this loses detail); 0, the default, keeps the size |
-| `strip_metadata` | leave EXIF and other metadata out (default true) |
+| `strip_metadata` | leave EXIF and other metadata out (default true); the colour profile stays, as the colours are read by it |
 | `only_if_smaller` | keep the original when the result weighs as much or more (default true): a JPEG stays a JPEG |
 
 The converted images come back as files, which gosidian stores as
@@ -68,7 +68,7 @@ original: see gosidian's `docs/pipelines.md`.
 ```yaml
 services:
   gosidian-images:
-    image: ghcr.io/daniele-chiappa/gosidian-images:0.2.10
+    image: ghcr.io/daniele-chiappa/gosidian-images:0.2.11
     read_only: true
     tmpfs: [/tmp]
     environment:

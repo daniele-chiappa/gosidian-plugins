@@ -4,6 +4,31 @@ The changes of the `exec` plugin, newest first. A tag `exec/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-exec:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.1.13] — 2026-12-26
+
+What a review of the code found, and hono at the version that fixes its
+latest advisory. The manifest is the same but for the version.
+
+### Security
+- What a step leaves in `/tmp`, `/var/tmp` and `/dev/shm`, which the
+  steps of every project see, is removed at its end.
+- **hono** 4.13.18 → 4.13.26, which the MCP SDK brings in
+  (GHSA-fchq-xxfc-3c5m, CVE-2026-154431, low): its AWS Lambda adapters put
+  the `Host` header into the request URL without a check. The plugin does
+  not use them: hono is there for the SDK's HTTP transport only.
+
+### Fixed
+- A file that cannot be written (a full disk), of the step's or of what a
+  host sends back, fails its step, with the reason, and no longer stops the
+  plugin and every other step.
+- Files and folders a script made for itself alone (modes 0600 and 0700, as
+  `mktemp` makes them) are given back: they failed the step with an
+  internal error.
+- `repo` with a `depth` finds every branch and tag, not the default
+  branch's alone.
+- A git command stopped at its limit, or by a canceled call, ends with what
+  it started (its ssh), and the commands after it no longer run.
+
 ## [0.1.12] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

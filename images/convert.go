@@ -194,7 +194,7 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 		res.Width, res.Height, sample = sd.width, sd.height, sd.format
 	} else if hd.orientation != 1 {
 		// A photo stands as its EXIF orientation says: oxipng's --strip
-		// safe and cwebp's -metadata none leave that out, and few viewers
+		// safe and cwebp's -metadata icc leave that out, and few viewers
 		// read it in a PNG. Turned for good, it looks the same everywhere;
 		// turning moves pixels, it loses none, and vips writes orientation
 		// 1 in the metadata it keeps.
@@ -239,9 +239,12 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 				return nil, res, err
 			}
 		}
+		// The colour profile stays, as oxipng's --strip safe leaves it: the
+		// pixels are numbers in its space, and without it they are read as
+		// sRGB, other colours.
 		meta := "all"
 		if o.Strip {
-			meta = "none"
+			meta = "icc"
 		}
 		if err := c.run(ctx, "cwebp", "-quiet", "-lossless", "-z", strconv.Itoa(c.WebPZ), "-metadata", meta, webpIn, "-o", out); err != nil {
 			return nil, res, err

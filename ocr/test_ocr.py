@@ -15,7 +15,9 @@ import http.server
 import io
 import json
 import os
+import pathlib
 import socket
+import tempfile
 import threading
 import unittest
 
@@ -417,6 +419,47 @@ class MarkdownTest(unittest.TestCase):
             {"type": "image_caption", "bbox": [0.6, 0.95, 0.9, 0.97]},  # under nothing: a paragraph
         ]
         self.assertEqual(server.pair_captions(blocks), {1: [2]})
+
+    def test_an_image_is_read_as_it_looks(self):
+        def saved(img: Image.Image, name: str, **kw) -> Image.Image:
+            with tempfile.TemporaryDirectory() as d:
+                path = pathlib.Path(d) / name
+                img.save(path, **kw)
+                return server.render(path, name.rsplit(".", 1)[-1], [1], 200)[0]
+
+        def near(got, want):
+            self.assertTrue(all(abs(a - b) <= 4 for a, b in zip(got, want)), f"{got}, not {want}")
+
+        # A photo a phone turned by its EXIF: 6 is a quarter turn clockwise.
+        img = Image.new("RGB", (300, 200), "white")
+        ImageDraw.Draw(img).rectangle((0, 0, 60, 60), fill="black")
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        got = saved(img, "a.jpg", exif=exif)
+        self.assertEqual(got.size, (200, 300))
+        near(got.getpixel((180, 20)), (0, 0, 0))
+        near(got.getpixel((20, 20)), (255, 255, 255))
+        # Black on nothing: on white, not on black.
+        img = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rectangle((0, 0, 60, 60), fill=(0, 0, 0, 255))
+        got = saved(img, "a.png")
+        near(got.getpixel((20, 20)), (0, 0, 0))
+        near(got.getpixel((200, 100)), (255, 255, 255))
+        # A grey scan of 16 bits a sample: its ink is there, not a blank page.
+        img = Image.new("I;16", (300, 200), 0xF000)
+        img.paste(Image.new("I;16", (60, 60), 0x1800), (0, 0))
+        for name in ("a.png", "a.tif"):
+            got = saved(img, name)
+            near(got.getpixel((20, 20)), (0x18,) * 3)
+            near(got.getpixel((200, 100)), (0xF0,) * 3)
+            self.assertFalse(server.blank(got))
+        # The others, as before.
+        img = Image.new("L", (300, 200), 255)
+        img.paste(0, (0, 0, 60, 60))
+        for name, mode in (("a.png", "L"), ("a.tif", "1"), ("a.png", "P")):
+            got = saved(img.convert(mode), name)
+            near(got.getpixel((20, 20)), (0, 0, 0))
+            near(got.getpixel((200, 100)), (255, 255, 255))
 
 
 if __name__ == "__main__":

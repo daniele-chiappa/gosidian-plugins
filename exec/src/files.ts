@@ -50,17 +50,20 @@ export async function fetchAll(refs: FileRef[], dir: string, maxBytes: number, s
     const r = await fetch(f.url!, { signal, redirect: "error" });
     if (r.status !== 200 || !r.body) throw new StepError(`${name}: fetching it answered ${r.status}`);
     const h = crypto.createHash("sha256");
-    const out = fs.createWriteStream(path.join(dir, name), { mode: 0o644 });
     let got = 0;
+    const out = await fs.promises.open(path.join(dir, name), "w", 0o644).catch((e: Error) => {
+      throw new StepError(`${name}: it cannot be written: ${e.message}`);
+    });
     try {
       for await (const chunk of r.body) {
         got += chunk.length;
         if (got + total > maxBytes) throw new StepError(`${name}: the files are more than ${maxBytes >> 20} MiB together (EXEC_MAX_FILES_BYTES)`);
         h.update(chunk);
-        if (!out.write(chunk)) await new Promise<void>((ok) => out.once("drain", () => ok()));
+        // A full disk fails this step, with its reason.
+        await out.writeFile(chunk);
       }
     } finally {
-      await new Promise<void>((ok) => out.end(() => ok()));
+      await out.close();
     }
     if (f.size !== undefined && got !== f.size) throw new StepError(`${name}: ${got} bytes came, gosidian said ${f.size}`);
     if (f.sha256 && h.digest("hex") !== f.sha256.toLowerCase()) throw new StepError(`${name}: what came is not the file gosidian named (its SHA-256 differs)`);

@@ -362,8 +362,13 @@ func (s *Source) Move(ctx context.Context, from, to string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if _, err := f.NewObject(ctx, to); err == nil {
+	// Only a name that is free: rclone asks a WebDAV server to overwrite,
+	// which on a folder removes all it holds.
+	switch _, err := f.NewObject(ctx, to); {
+	case err == nil, errors.Is(err, fs.ErrorIsDir), errors.Is(err, fs.ErrorNotAFile):
 		return File{}, fmt.Errorf("%s is there already", to)
+	case !errors.Is(err, fs.ErrorObjectNotFound) && !errors.Is(err, fs.ErrorDirNotFound):
+		return File{}, s.failed(fmt.Errorf("source %s: %s: %w", s.cfg.Name, to, err))
 	}
 	o, err := f.NewObject(ctx, from)
 	if err == nil {

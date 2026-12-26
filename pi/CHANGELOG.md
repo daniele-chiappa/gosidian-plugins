@@ -6,6 +6,46 @@ section here.
 
 ## [Unreleased]
 
+## [0.4.10] — 2026-12-26
+
+What a review of the code found, and hono at the version that fixes its
+latest advisory. The manifest is the same but for the version.
+
+`PI_GID` is now the first slot's group, as `PI_UID` is the first slot's
+user.
+
+### Security
+- **The server's git no longer enters a repository the agent made in a
+  submodule's folder**: what that repository's settings named ran as the
+  server when the step's work was committed.
+- **The proxy forwards the chat completions of the step's model alone**: a
+  step's token opened the endpoint's other paths and models, with the
+  preset's key.
+- **Each slot has a group of its own**, and a step's folder lets in its
+  slot alone: with `PI_WORKERS` above 1, a step could read the files of
+  another one running beside it.
+- What a step leaves in `/tmp`, `/var/tmp` and `/dev/shm`, which the
+  steps of every project see, is removed at its end.
+- **hono** 4.13.18 → 4.13.26, which the MCP SDK brings in
+  (GHSA-fchq-xxfc-3c5m, CVE-2026-154431, low): its AWS Lambda adapters put
+  the `Host` header into the request URL without a check. The plugin does
+  not use them: hono is there for the SDK's HTTP transport only.
+
+### Fixed
+- pi ending before it had read a long prompt, or a file that could not be
+  written (a full disk), stopped the plugin and every other step: now they
+  fail their step, with the reason.
+- A process the agent leaves running with its output open no longer keeps
+  the step going past its limits.
+- Files and folders the agent made for itself alone (modes 0600 and 0700,
+  as `mktemp` makes them) are given back and committed; one it left
+  unreadable no longer fails a step that went well, nor stays on disk.
+- A step whose commit fails says what it spent, so the run counts it.
+- `output.schema` with an `$id`: a second step with the same one was
+  refused until the plugin restarted.
+- A git command stopped at its limit, or by a canceled call, ends with what
+  it started (its ssh), and the commands after it no longer run.
+
 ## [0.4.9] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

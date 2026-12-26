@@ -336,3 +336,29 @@ func TestWhoCanAnswer(t *testing.T) {
 }
 
 var _ = fake.PNG
+
+// TestAnswerWaitsForTheRun: an answer is tried until the question's wait is
+// over, as long as the run does not wait for it yet (409), not a number of
+// times.
+func TestAnswerWaitsForTheRun(t *testing.T) {
+	f := newFakes(t)
+	ta := startApp(t, presetOf(t, f, ""), appOpts{})
+	busy := make([]int, 60)
+	for i := range busy {
+		busy[i] = 409
+	}
+	f.gs.Answer(busy...)
+	o := ok(t, ta, "ask", map[string]any{"to": "alice", "title": "Merge?", "choices": []any{"yes", "no"}, "resume_url": resumeURL(f.gs.URL)})
+	eq(t, post(t, ta.pageURL, "/r/"+tokenOf(S(ntfyBy(f, "alice-topic")[0], "click")), "choice=0").status, 200)
+	until(t, "the first try logged", func() bool {
+		return ta.logs.some(func(l string) bool { return strings.HasPrefix(l, "the answer did not reach gosidian: again later") })
+	})
+	// Five hours of a run that does something else first.
+	for i := 0; i < 60; i++ {
+		ta.addNow(300_000)
+		ta.tick()
+	}
+	eq(t, len(f.gs.Resumes()), 1)
+	func() { defer ta.lock()(); eq(t, len(ta.data().Outbox), 0) }()
+	eq(t, ta.question(o.ID).Status, "decided")
+}

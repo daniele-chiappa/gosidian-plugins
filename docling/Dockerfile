@@ -18,13 +18,15 @@ ENV PIP_NO_CACHE_DIR=1 \
 # empty boxes, which the OCR and the pictures see. DejaVu draws Latin,
 # Greek, Cyrillic, Arabic and Hebrew; the build fails if a script of these
 # has no font. The upgrade takes Debian's security fixes the base image
-# does not have yet (zlib).
+# does not have yet (zlib). libexttextcat stays trixie's: the backports got
+# its data (3.4.9) before its amd64 library, and LibreOffice took neither.
 RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list \
  && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 fonts-dejavu-core fonts-liberation2 fonts-noto-cjk \
  && apt-get install -y --no-install-recommends -t trixie-backports \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      libexttextcat-2.0-0/trixie libexttextcat-data/trixie \
  && rm -rf /var/lib/apt/lists/* \
  && v=$(dpkg-query -W -f '${Version}' libreoffice-core-nogui) \
  && { dpkg --compare-versions "$v" ge 4:26 || { echo "LibreOffice $v is older than 26"; exit 1; }; } \

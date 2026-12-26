@@ -251,7 +251,8 @@ The plugin keeps what matters out of reach:
   may enter: a step cannot read the server's environment (the plugin's
   token), the hosts' keys, the cache's key, nor another slot's folder,
   whatever it learns of its name. When the step ends, every process of
-  that user is stopped.
+  that user is stopped, and what it left in `/tmp`, `/var/tmp` and
+  `/dev/shm`, which every step sees, is removed.
 - **No capabilities in the step**, and no way to raise its `ulimit`s.
 - **The network is the container's.** The plugin calls gosidian, the
   repositories' servers and the hosts; the scripts reach what the
@@ -279,7 +280,7 @@ Open to the registries (a gate that runs `npm ci`, `go mod download`,
 ```yaml
 services:
   exec:
-    image: ghcr.io/daniele-chiappa/gosidian-exec:0.1.12
+    image: ghcr.io/daniele-chiappa/gosidian-exec:0.1.13
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${EXEC_TOKEN:?}
@@ -334,7 +335,7 @@ server's environment.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.1.12 --build-context kit=agent-kit -t gosidian-exec:0.1.12 exec/
+docker build --build-arg VERSION=0.1.13 --build-context kit=agent-kit -t gosidian-exec:0.1.13 exec/
 exec/scripts/test.sh              # types and tests in the image's Node, as a user of their own
 exec/scripts/separation-test.sh   # the image as in production: users, secrets, limits, toolchains, a repository, a host over SSH
 ```

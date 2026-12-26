@@ -3,16 +3,19 @@
 // and configuration, the commit message, the proxy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Lines, RunState } from "../src/events.ts";
-import { check, extractJSON } from "../src/schema.ts";
+import { check, extractJSON, schemaError } from "../src/schema.ts";
 import { loadPreset, nodeSchema, parsePreset, seconds } from "../src/preset.ts";
 import { LLMProxy } from "../src/proxy.ts";
-import { safeName } from "../src/files.ts";
+import { collect, fetchAll, safeName } from "../src/files.ts";
 import type { Workspace } from "../src/kit/git.ts";
 import { commitMessage, MCP_TOKEN_ENV, mcpConfig, mcpOf, piArgs, piEnv, settingsOf, StepError, systemPrompt } from "../src/run.ts";
 import { manifest } from "../src/server.ts";
 import { mockLLM } from "./mock-llm.ts";
-import { preset } from "./helpers.ts";
+import { fileServer, preset } from "./helpers.ts";
 
 test("Lines splits on LF only, across chunks", () => {
   const got: string[] = [];
@@ -134,6 +137,16 @@ test("the proxy adds the key and the preset's body, caps a request to the budget
   assert.deepEqual(llm.requests[0].provider, { quantizations: ["fp8"] });
   assert.equal(llm.requests[0].max_completion_tokens, 500);
   assert.equal(used, 120);
+  // What the key opens is the step's model, and nothing else of the
+  // endpoint's.
+  const one = proxy.grant({ model: "m", left: () => 500, usage: () => {} });
+  const post = (p: string, body: object) =>
+    fetch(proxy.url + p, { method: "POST", headers: { authorization: `Bearer ${one.token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  for (const p of ["/keys", "/embeddings", "/chat/completions/../../keys", "/chat/completions?x=1"]) assert.equal((await post(p, { model: "m" })).status, 404, p);
+  const dear = await post("/chat/completions", { model: "dear", messages: [] });
+  assert.equal(dear.status, 400);
+  assert.match(await dear.text(), /the step's model is m/);
+  assert.equal(seen.length, 1, "nothing of it reached the endpoint");
   used = 500;
   const over = await call(g.token, { model: "m", messages: [] });
   assert.equal(over.status, 400);
@@ -298,4 +311,30 @@ test("the system prompt: a step whose MCP writes is told that notes go into the 
   assert.match(systemPrompt(p, s, [], false, undefined, "read"), /reads the vault of the run's project: you cannot change its notes/);
   assert.doesNotMatch(systemPrompt(p, s, [], false), /## gosidian/);
   assert.doesNotMatch(systemPrompt(p, s, [], false, undefined, "none"), /## gosidian/);
+});
+
+test("a node's schema: the same $id in two steps, each on its own", () => {
+  for (const type of ["integer", "string"]) {
+    const schema = { $id: "https://example.com/answer", type: "object", properties: { n: { type } } };
+    assert.equal(schemaError(schema), "");
+    assert.deepEqual(check(schema, { n: type === "integer" ? 1 : "one" }), []);
+  }
+});
+
+test("a file that cannot be written fails its step, and not the server", async () => {
+  const files = await fileServer({ "a.txt": "aaa" });
+  try {
+    await assert.rejects(fetchAll(files.refs(), path.join(os.tmpdir(), "no-such-folder", "in"), 1 << 20, new AbortController().signal), (e: Error) => e instanceof StepError && /a\.txt: it cannot be written/.test(e.message));
+  } finally {
+    await files.close();
+  }
+});
+
+test("collect: out/ itself is never a link", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "collect-"));
+  fs.mkdirSync(path.join(dir, "elsewhere"));
+  fs.writeFileSync(path.join(dir, "elsewhere", "key"), "x");
+  fs.symlinkSync(path.join(dir, "elsewhere"), path.join(dir, "out"));
+  assert.deepEqual(collect(path.join(dir, "out"), 5, 1 << 20), { files: [], skipped: [] });
+  assert.equal(collect(path.join(dir, "elsewhere"), 5, 1 << 20).files.length, 1);
 });

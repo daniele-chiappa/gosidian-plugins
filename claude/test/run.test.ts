@@ -357,7 +357,7 @@ test("a repository: what the preset forbids fails the node, and commits nothing"
     await assert.rejects(runStep(env, { prompt: fake({}), repo: { name: "app", branch: "main" } }, undefined, never), /branch main: a step commits under agent\//);
     await assert.rejects(runStep(env, { prompt: fake({}), repo: { name: "other" } }, undefined, never), /allowed values/);
     assert.equal(api.requests.length, before, "Claude Code did not start");
-    await assert.rejects(runStep(env, { prompt: fake({ edit: { "repo/x.txt": "x", "repo/y.txt": "y" } }), tools: ["Write"], repo: { name: "app" } }, undefined, never), (e: Error) => e instanceof StepError && /2 files changed, at most 1: nothing committed/.test(e.message));
+    await assert.rejects(runStep(env, { prompt: fake({ edit: { "repo/x.txt": "x", "repo/y.txt": "y" } }), tools: ["Write"], repo: { name: "app" } }, undefined, never), (e: Error) => e instanceof StepError && /2 files changed, at most 1: nothing committed/.test(e.message) && ((e.spent?.usage as { total_tokens?: number })?.total_tokens ?? 0) > 0, "what it spent is said");
     assert.deepEqual(branches(bare), ["main"]);
   }, ", max_files: 1, protected: [agent/keep]");
   // A preset without repositories takes no repo.
@@ -479,4 +479,17 @@ test("a session: none when the preset keeps none", async () => {
     assert.equal(env.sessions, undefined);
     await assert.rejects(runStep(env, { prompt: "x", session: "new" }, undefined, never), /must NOT have additional properties/);
   }, { extra: "sessions: {keep_days: 0}" });
+});
+
+test("work/ is sticky without a repository too; a process left with the output open does not hold the step", async () => {
+  await withStep(async ({ env }) => {
+    const seen = JSON.parse((await runStep(env, { prompt: fake({ env: true }) }, undefined, never)).files[0].data.toString());
+    assert.equal(seen.cwd_mode, 0o1777, "in/ and out/ stay where they are");
+    const t0 = Date.now();
+    // The fake's shell writes to the fake's own output, as a tool's
+    // command that keeps it would.
+    const res = await runStep(env, { prompt: fake({ sh: "setsid sleep 20 >/proc/$PPID/fd/1 2>&1 </dev/null & echo left", text: "fine" }) }, undefined, never);
+    assert.equal((res.output as any).text, "fine");
+    assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+  });
 });

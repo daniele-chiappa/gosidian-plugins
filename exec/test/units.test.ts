@@ -3,13 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parsePreset, envError } from "../src/preset.ts";
 import { hardLimits, projectOf, settingsOf, ulimits } from "../src/run.ts";
 import { manifest } from "../src/server.ts";
 import { checkNames, cleanupCommand, envFile, fetchCommand, prepCommand, runCommand, sshArgs } from "../src/remote.ts";
 import { endOf, lastLines, Tail } from "../src/step.ts";
-import { preset, tmp } from "./helpers.ts";
+import { fetchAll, StepError } from "../src/files.ts";
+import { fileServer, preset, tmp } from "./helpers.ts";
 
 const HOST = `
 hosts:
@@ -239,4 +241,13 @@ test("the example preset parses", () => {
   assert.deepEqual(p.repos.map((r) => r.name), ["sandbox"]);
   assert.equal(p.cache, "project");
   assert.equal(p.limits.max.processes, 2048);
+});
+
+test("a file that cannot be written fails its step, and not the server", async () => {
+  const files = await fileServer({ "a.txt": "aaa" });
+  try {
+    await assert.rejects(fetchAll(files.refs(), path.join(os.tmpdir(), "no-such-folder", "in"), 1 << 20, new AbortController().signal), (e: Error) => e instanceof StepError && /a\.txt: it cannot be written/.test(e.message));
+  } finally {
+    await files.close();
+  }
 });

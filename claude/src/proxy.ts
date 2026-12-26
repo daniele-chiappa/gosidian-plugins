@@ -283,16 +283,19 @@ export class AnthropicProxy {
     });
     res.writeHead(upr.status, out);
     const counter = messages ? new MessageUsage(upr.headers.get("content-type") ?? "") : undefined;
-    if (upr.body) {
-      for await (const chunk of upr.body) {
+    if (upr.status >= 400) this.log("the API refused a request", { endpoint: up.name, method: req.method, path, status: upr.status });
+    try {
+      for await (const chunk of upr.body ?? []) {
         counter?.push(chunk);
         res.write(chunk);
       }
+      res.end();
+    } finally {
+      // An answer cut short was paid for as well: a stream says its input
+      // at the start.
+      const total = counter?.total() ?? 0;
+      if (total > 0) g.usage(total, counter!.tokens());
     }
-    res.end();
-    if (upr.status >= 400) this.log("the API refused a request", { endpoint: up.name, method: req.method, path, status: upr.status });
-    const total = counter?.total() ?? 0;
-    if (total > 0) g.usage(total, counter!.tokens());
   }
 }
 

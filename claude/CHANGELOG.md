@@ -4,6 +4,49 @@ The changes of the `claude` plugin, newest first. A tag `claude/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-claude:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.6.1] — 2026-12-26
+
+What a review of the code found, and hono at the version that fixes its
+latest advisory. The manifest is the same but for the version.
+
+`CLAUDE_GID` is now the first slot's group, as `CLAUDE_UID` is the first
+slot's user.
+
+### Security
+- **The server's git no longer enters a repository the agent made in a
+  submodule's folder**: what that repository's settings named ran as the
+  server when the step's work was committed.
+- **`out/` cannot be put in another folder's place**: in a step without a
+  repository the server could give back, as the step's files, some that
+  only it reads.
+- **Each slot has a group of its own**, and a step's folder lets in its
+  slot alone: with `CLAUDE_WORKERS` above 1, a step could read and change
+  the files of another one running beside it.
+- What a step leaves in `/tmp`, `/var/tmp` and `/dev/shm`, which the
+  steps of every project see, is removed at its end.
+- `steps.json`, the last steps of every project, is readable by the server
+  alone.
+- **hono** 4.13.18 → 4.13.26, which the MCP SDK brings in
+  (GHSA-fchq-xxfc-3c5m, CVE-2026-154431, low): its AWS Lambda adapters put
+  the `Host` header into the request URL without a check. The plugin does
+  not use them: hono is there for the SDK's HTTP transport only.
+
+### Fixed
+- A process the agent leaves running with its output open no longer keeps
+  the step going past its limits.
+- Files and folders the agent made for itself alone (modes 0600 and 0700,
+  as `mktemp` makes them) are given back and committed: they failed the
+  step with an internal error.
+- A file that cannot be written (a full disk) fails its step, with the
+  reason, and no longer stops the plugin and every other step.
+- A step whose commit fails says what it spent, so the run counts it.
+- An answer of the API cut short counts towards the step's tokens for what
+  the API had said of it, its input at least: it counted nothing.
+- `output.schema` with an `$id`: a second step with the same one was
+  refused until the plugin restarted.
+- A git command stopped at its limit, or by a canceled call, ends with what
+  it started (its ssh), and the commands after it no longer run.
+
 ## [0.6.0] — 2026-12-24
 
 The manifest changes: `run` takes `agents` and gives it back, `version`

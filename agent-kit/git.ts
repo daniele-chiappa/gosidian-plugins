@@ -64,6 +64,10 @@ const SAFE = [
 
 const GIT_TIMEOUT = 10 * 60_000;
 
+// A list of git's (the files of a large repository) is read whole or not at
+// all: the server never works on a part of it.
+const GIT_OUTPUT = 128 << 20;
+
 // repoSettingSchema is the JSON Schema of the node's repo setting, from the
 // preset's repositories.
 export function repoSettingSchema(repos: Repo[]): Record<string, unknown> {
@@ -161,7 +165,8 @@ export class Workspace {
     if (want.startsWith("-") || !/^[\x21-\x7e]{1,255}$/.test(want)) throw new RepoError(`ref ${JSON.stringify(want)} is not a branch, a tag or a commit`);
     const w = new Workspace(repo, { name: repo.name, push: false }, want, "", o.root, o.workTree, o.signal, true);
     const depth = repo.depth > 0 ? [`--depth=${repo.depth}`] : [];
-    await w.git(["clone", "--quiet", "--no-checkout", `--separate-git-dir=${w.gitDir}`, ...depth, "--", repo.url, w.workTree], { bare: true });
+    // A depth alone would fetch the remote's default branch and no other.
+    await w.git(["clone", "--quiet", "--no-checkout", "--no-single-branch", `--separate-git-dir=${w.gitDir}`, ...depth, "--", repo.url, w.workTree], { bare: true });
     await w.git(["checkout", "--quiet", "--detach", await w.resolve(want)]);
     openUp(w.workTree);
     return w;
@@ -197,12 +202,15 @@ export class Workspace {
   async finish(message: string): Promise<RepoOutput> {
     if (this.readOnly) throw new RepoError(`repository ${this.repo.name} is a checkout: nothing is committed`);
     const out: RepoOutput = { name: this.repo.name, base: this.base, branch: this.branch, changed: 0, files: [], insertions: 0, deletions: 0, pushed: false, ...(this.resumed ? { resumed: true } : {}) };
+    const nested = await this.nested();
+    if (nested.length) out.note = `submodules changed by the agent are left as they were: ${nested.slice(0, 5).join(", ")}${nested.length > 5 ? "…" : ""}`;
     const { files, bytes } = await this.scan();
     if (files > this.repo.max_files) throw new RepoError(`${files} files changed, at most ${this.repo.max_files}: nothing committed`);
     if (bytes > this.repo.max_bytes) throw new RepoError(`${bytes} bytes changed, at most ${this.repo.max_bytes}: nothing committed`);
-    await this.git(["add", "--all", "--", "."]);
+    await this.git(["add", "--all", "--", ".", ...nested.map((p) => `:(exclude,top,literal)${p}`)]);
     Object.assign(out, numstat(await this.git(["diff", "--cached", "--numstat", "--no-renames", "-z", "HEAD"])));
-    if (out.changed === 0) return { ...out, note: this.resumed ? "nothing changed since the branch's last commit: no commit" : "nothing changed: no commit" };
+    const noted = (note: string) => (out.note ? `${note}; ${out.note}` : note);
+    if (out.changed === 0) return { ...out, note: noted(this.resumed ? "nothing changed since the branch's last commit: no commit" : "nothing changed: no commit") };
     const { name, email } = this.repo.author;
     await this.git(["-c", `user.name=${name}`, "-c", `user.email=${email}`, "commit", "--quiet", "--no-verify", "--file=-"], { input: message });
     out.commit = (await this.git(["rev-parse", "HEAD"])).trim();
@@ -214,7 +222,7 @@ export class Workspace {
       try {
         since = (await this.git(["merge-base", `refs/remotes/origin/${this.base}`, "HEAD"])).trim();
       } catch {
-        out.note = "the branch's start is beyond the clone's depth: the files are this commit's";
+        out.note = noted("the branch's start is beyond the clone's depth: the files are this commit's");
       }
       if (since) Object.assign(out, numstat(await this.git(["diff", "--numstat", "--no-renames", "-z", since, "HEAD"])));
     }
@@ -222,10 +230,28 @@ export class Workspace {
     await this.git(["push", "--porcelain", "origin", `HEAD:refs/heads/${this.branch}`]);
     out.pushed = true;
     if (!this.req.pr) return out;
-    if (!this.repo.pr) return { ...out, note: `repository ${this.repo.name} has no pull requests in the preset: the branch is pushed` };
+    if (!this.repo.pr) return { ...out, note: noted(`repository ${this.repo.name} has no pull requests in the preset: the branch is pushed`) };
     const ask = typeof this.req.pr === "object" ? this.req.pr : {};
     const first = message.split("\n")[0].trim();
     out.pr_url = await openPR(this.repo, this.branch, this.base, ask.title ?? first, ask.body ?? message, this.signal);
+    return out;
+  }
+
+  // nested gives the submodules' folders the agent made a repository in. To
+  // tell whether one changed, git would run in it, as the server, with the
+  // configuration the agent wrote there: they are left out of the commit.
+  private async nested(): Promise<string[]> {
+    const out: string[] = [];
+    for (const entry of (await this.git(["ls-files", "--stage", "-z"])).split("\0")) {
+      if (!entry.startsWith("160000 ")) continue;
+      const p = entry.slice(entry.indexOf("\t") + 1);
+      try {
+        fs.lstatSync(path.join(this.workTree, p, ".git"));
+      } catch (err) {
+        if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) continue;
+      }
+      out.push(p);
+    }
     return out;
   }
 
@@ -271,7 +297,9 @@ export class Workspace {
         timeoutMs: GIT_TIMEOUT,
         signal: this.signal,
         input: o.input,
+        maxOutput: GIT_OUTPUT,
       });
+      if (r.cut) throw new Error(`git ${args[0]} said more than ${GIT_OUTPUT >> 20} MiB`);
       return r.stdout;
     } catch (err) {
       throw new RepoError(`repository ${this.repo.name}: ${redact((err as Error).message)}`);

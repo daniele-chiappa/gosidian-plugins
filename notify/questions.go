@@ -28,7 +28,6 @@ const (
 	// says how it ended.
 	keepClosed    = int64(86400_000)
 	resumeTimeout = 15 * time.Second
-	maxAttempts   = 40
 )
 
 // isoTime is Date.prototype.toISOString.
@@ -269,7 +268,7 @@ func (e *Env) resume(r *Resume) {
 	}
 	r.Attempts++
 	now := e.Now()
-	if r.Attempts >= maxAttempts || now > q.Expires {
+	if now > q.Expires {
 		drop("the answer did not reach gosidian: given up", "run", q.Run, "status", st, "error", why, "attempts", r.Attempts)
 		return
 	}

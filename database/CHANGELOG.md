@@ -4,6 +4,17 @@ The changes of the `database` plugin, newest first. A tag
 `database/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-database:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.7.1] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **`delete` and `update` refuse an empty list** in their filter (`doc: []`,
+  `parent`, `level`) and in `ids`: beside another field, it was left out
+  and the call acted on every chunk that matched the rest.
+- Two first `upsert`s of a new collection side by side both store their
+  chunks: one failed with "already exists", and its chunks were not stored.
+
 ## [0.7.0] — 2026-12-24
 
 The manifest changes (the graphs' new option): gosidian asks to accept it.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -37,6 +38,8 @@ type Plugin struct {
 	query Querier
 	sem   chan struct{}
 	log   *slog.Logger
+	// creating is held while a collection is made (create).
+	creating sync.Mutex
 }
 
 // NewPlugin is the plugin of a preset, its store, its embedder and its
@@ -291,6 +294,26 @@ func decode(args map[string]any, name string, out any) error {
 	return nil
 }
 
+// create makes a collection, or gives the one another call made since this
+// one found none: the batches of a new collection come together, and one of
+// them makes it. Its model may then be another than c's.
+func (p *Plugin) create(ctx context.Context, project string, c Collection) (Collection, error) {
+	p.creating.Lock()
+	defer p.creating.Unlock()
+	if made, ok, err := p.store.Collection(ctx, project, c.Name); err != nil || ok {
+		return made, err
+	}
+	if err := p.store.Create(ctx, project, c); err != nil {
+		// Another container on the same database made it.
+		if made, ok, cerr := p.store.Collection(ctx, project, c.Name); cerr == nil && ok {
+			return made, nil
+		}
+		return c, err
+	}
+	p.log.Info("created", "project", project, "collection", c.Name, "model", c.Model, "dims", c.Dims)
+	return c, nil
+}
+
 func (p *Plugin) doUpsert(ctx context.Context, req mcp.CallToolRequest, project string) (any, error) {
 	name := req.GetString("collection", "")
 	if err := checkCollection(name); err != nil {
@@ -333,8 +356,8 @@ func (p *Plugin) doUpsert(ctx context.Context, req mcp.CallToolRequest, project 
 	if err != nil {
 		return nil, err
 	}
-	want := req.GetString("model", "")
 	if !ok {
+		want := req.GetString("model", "")
 		if want == "" {
 			want = p.cfg.DefaultModel
 		}
@@ -346,11 +369,11 @@ func (p *Plugin) doUpsert(ctx context.Context, req mcp.CallToolRequest, project 
 		if err := givenVectors(in, c.Dims); err != nil {
 			return nil, err
 		}
-		if err := p.store.Create(ctx, project, c); err != nil {
+		if c, err = p.create(ctx, project, c); err != nil {
 			return nil, err
 		}
-		p.log.Info("created", "project", project, "collection", name, "model", m.Name, "dims", c.Dims)
-	} else if want != "" && want != c.Model {
+	}
+	if want := req.GetString("model", ""); want != "" && want != c.Model {
 		return nil, fmt.Errorf("collection %s is of the model %s, not %s: one model per collection", name, c.Model, want)
 	}
 	c, m, err := p.collection(ctx, project, name)
@@ -943,6 +966,9 @@ func (p *Plugin) doUpdate(ctx context.Context, req mcp.CallToolRequest, project 
 	if len(ids) == 0 && f.empty() {
 		return nil, errors.New("update needs ids or a filter")
 	}
+	if err := emptyList(req.GetArguments()); err != nil {
+		return nil, err
+	}
 	meta, err := parseMetaUpdate(req.GetArguments()["meta"], p.cfg.Limits)
 	if err != nil {
 		return nil, err
@@ -969,6 +995,9 @@ func (p *Plugin) doDelete(ctx context.Context, req mcp.CallToolRequest, project 
 	}
 	if len(ids) == 0 && f.empty() {
 		return nil, errors.New("delete needs ids or a filter (drop deletes a whole collection)")
+	}
+	if err := emptyList(req.GetArguments()); err != nil {
+		return nil, err
 	}
 	n, err := p.store.Delete(ctx, project, c, ids, f)
 	if err != nil {
@@ -1024,14 +1053,12 @@ func (p *Plugin) doCopy(ctx context.Context, req mcp.CallToolRequest, project st
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case !ok:
-		dst = Collection{Name: to, Model: src.Model, Dims: src.Dims}
-		if err := p.store.Create(ctx, project, dst); err != nil {
+	if !ok {
+		if dst, err = p.create(ctx, project, Collection{Name: to, Model: src.Model, Dims: src.Dims}); err != nil {
 			return nil, err
 		}
-		p.log.Info("created", "project", project, "collection", to, "model", dst.Model, "dims", dst.Dims)
-	case dst.Model != src.Model || dst.Dims != src.Dims:
+	}
+	if dst.Model != src.Model || dst.Dims != src.Dims {
 		return nil, fmt.Errorf("collection %s keeps %s at %d numbers, and %s %s at %d: a copy keeps the model and the size", to, dst.Model, dst.Dims, src.Name, src.Model, src.Dims)
 	}
 	n, after := 0, ""

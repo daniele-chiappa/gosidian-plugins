@@ -184,6 +184,28 @@ func TestPeriods(t *testing.T) {
 	}
 }
 
+// The nights before many naps are read too: ZeppBridge gives the sessions
+// 100 at a time, naps among them.
+func TestNightsPastManyNaps(t *testing.T) {
+	p, now := periodsPlugin(t)
+	if err := os.WriteFile(p.set.DataDir+"/many-naps", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.Periods(context.Background(), PeriodOptions{By: "day", Count: 8}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range out["periods"].([]map[string]any) {
+		if x["id"] == "2026-11-27" {
+			if fm := x["frontmatter"].(map[string]any); fm["bedtime"] != "00:00" || fm["wake_time"] != "07:30" {
+				t.Errorf("the night of 27 November: %v", fm)
+			}
+			return
+		}
+	}
+	t.Errorf("no 27 November in %v", out["periods"])
+}
+
 // The minutes worn of the days that are over are cached; a history sync
 // forgets them.
 func TestWearCache(t *testing.T) {

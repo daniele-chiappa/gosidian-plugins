@@ -189,7 +189,7 @@ function current(role: Role, f: EditField): unknown {
 // field away from the block, and the role has its profile's again; tools
 // says [] for none, and away from the block every plugin of the project.
 // profileHas: the role's profile gives f, so a review taken away is a
-// review: false the block writes, and no sub-agent an agents: [].
+// review: false the block writes, and the last skill or sub-agent a [].
 export function setOp(role: Role, live: RoleLive | undefined, f: EditField, value: unknown, profileHas = false): Op | null {
   let v = value;
   if (typeof v === 'string') {
@@ -198,7 +198,7 @@ export function setOp(role: Role, live: RoleLive | undefined, f: EditField, valu
   if (v === '' || v === undefined) {
     v = null;
   }
-  if (Array.isArray(v) && v.length === 0 && f !== 'tools' && !(f === 'agents' && profileHas)) {
+  if (Array.isArray(v) && v.length === 0 && f !== 'tools' && !profileHas) {
     v = null;
   }
   if (f === 'review' && v === false && !profileHas) {

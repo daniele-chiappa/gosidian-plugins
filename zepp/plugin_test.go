@@ -473,3 +473,30 @@ func TestLibraryUpgrade(t *testing.T) {
 		t.Errorf("reprocess ran %d times:\n%s", n, calls())
 	}
 }
+
+// A first sync stopped while it looks for the account's region leaves no
+// region behind: the next one looks again, and finds it.
+func TestRegionSearchStopped(t *testing.T) {
+	p := testPlugin(t, testEnv(t))
+	slow := filepath.Join(p.set.DataDir, "slow")
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := p.lib.Sync(ctx, SyncOptions{}); err == nil {
+		t.Fatal("a sync stopped at its first probe says it went")
+	}
+	if a, ok := p.lib.readAuth(); ok {
+		t.Errorf("a region no probe confirmed is kept: %s", a.RegionHost)
+	}
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.lib.Sync(context.Background(), SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := p.lib.readAuth(); a.RegionHost != "https://api-mifit-de.zepp.com" {
+		t.Errorf("region %q", a.RegionHost)
+	}
+}

@@ -109,11 +109,11 @@ docker run --rm --name "$NAME-harness" --network "$NAME" --network-alias exec-ha
 	-v "$DIR/scripts/separation-harness.ts":/h/harness.ts:ro -w /h \
 	"$NODE" node /h/harness.ts
 sleep 1
-left=$(docker exec "$NAME-plugin" sh -c 'ls -A /tmp/gosidian-exec | wc -l; ps -o user= | grep -c "^exec" || true' | tr '\n' ' ')
+left=$(docker exec "$NAME-plugin" sh -c 'ls -A /tmp/gosidian-exec | wc -l; ps -o user= | grep -c "^exec" || true; ls -d /tmp/left* /dev/shm/left* 2>/dev/null | wc -l' | tr '\n' ' ')
 case "$left" in
-"0 0 ") echo "ok: the steps left no folder and no process" ;;
+"0 0 0 ") echo "ok: the steps left no folder and no process" ;;
 *)
-	echo "FAIL: after the steps, folders and slots' processes: $left" >&2
+	echo "FAIL: after the steps, folders, slots' processes and files in the shared folders: $left" >&2
 	docker exec "$NAME-plugin" ps -o pid,user,args >&2
 	exit 1
 	;;

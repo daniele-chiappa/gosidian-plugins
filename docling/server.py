@@ -59,6 +59,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -77,7 +78,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.5.12")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.5.13")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("DOCLING_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("DOCLING_MAX_REF_BYTES", str(512 << 20)))
@@ -249,20 +250,29 @@ class ConvertError(Exception):
     """A document the plugin cannot convert, said to the caller."""
 
 
+# The converters in memory, the last used at the end. Each holds docling's
+# models, some 460 MiB: past CONVERTERS_MAX (the ways to read a PDF, with
+# OCR or not, at one scale) the one used longest ago goes.
 _converters: dict[tuple, object] = {}
+CONVERTERS_MAX = 4
 _converters_lock = threading.Lock()
 _slots = anyio.Semaphore(WORKERS)
 
 
 def converter(ocr: bool, scale: float, backend: str = "pypdfium"):
-    """A docling converter for these options, built once: it loads models."""
+    """A docling converter for these options, kept for the next call: it loads
+    models."""
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption
 
     key = (ocr, scale, backend)
     with _converters_lock:
-        if key not in _converters:
+        if key in _converters:
+            _converters[key] = _converters.pop(key)
+        else:
+            while len(_converters) >= CONVERTERS_MAX:
+                del _converters[next(iter(_converters))]
             opts = PdfPipelineOptions()
             opts.do_ocr = ocr
             opts.do_table_structure = True
@@ -285,6 +295,20 @@ def converter(ocr: bool, scale: float, backend: str = "pypdfium"):
         return _converters[key]
 
 
+def run_office(cmd: list[str]) -> subprocess.CompletedProcess:
+    """Runs LibreOffice's command, in a session of its own: soffice starts
+    soffice.bin as its child, and stopping the command alone would leave
+    that at work past its time, with the memory it took."""
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True) as p:
+        try:
+            out, err = p.communicate(timeout=OFFICE_TIMEOUT)
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def office_convert(path: pathlib.Path, into: str, target: str) -> pathlib.Path:
     """Turns an office document into target (pdf, docx, xlsx, pptx), which
     docling reads, with LibreOffice, in the folder into."""
@@ -293,10 +317,7 @@ def office_convert(path: pathlib.Path, into: str, target: str) -> pathlib.Path:
     # A profile of its own: two conversions at once do not share one.
     profile = pathlib.Path(into) / "lo-profile"
     try:
-        r = subprocess.run(
-            office_command(path, out, target, profile),
-            capture_output=True, text=True, timeout=OFFICE_TIMEOUT,
-        )
+        r = run_office(office_command(path, out, target, profile))
     except subprocess.TimeoutExpired:
         raise ConvertError(f"{path.name}: LibreOffice took more than {OFFICE_TIMEOUT} s") from None
     got = out / (path.stem + "." + target)

@@ -442,3 +442,23 @@ func TestConvert_Orientation(t *testing.T) {
 		t.Errorf("scaled to %dx%d: %v", cfg.Width, cfg.Height, err)
 	}
 }
+
+// The colour profile stays with its metadata stripped, in PNG and in WebP:
+// the pixels of a photo in Display P3, read as sRGB, are other colours.
+func TestConvert_ColourProfile(t *testing.T) {
+	needTools(t)
+	src := vipsFile(t, encodePNG(t, screenshot(300, 200, false)), "icc_transform", "p3.png[compression=0]", "p3")
+	if !bytes.Contains(src, []byte("iCCP")) {
+		t.Fatal("the test's image has no profile")
+	}
+	c := testConverter()
+	for format, chunk := range map[string]string{FormatPNG: "iCCP", FormatWebP: "ICCP"} {
+		out, res, err := c.Convert(context.Background(), "p3.png", src, Options{Format: format, Strip: true, OnlyIfSmaller: true})
+		if err != nil || res.Kept {
+			t.Fatalf("%s: %v %+v", format, err, res)
+		}
+		if !bytes.Contains(out, []byte(chunk)) {
+			t.Errorf("%s lost the colour profile", format)
+		}
+	}
+}

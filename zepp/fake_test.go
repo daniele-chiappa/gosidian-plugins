@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,11 +105,24 @@ func fakeMCP() int {
 			case p.Name == "list_sleep_sessions":
 				// The nights of the days the context has, and a nap on a day
 				// without one, which is no night.
-				answerSC(answer, map[string]any{"sessions": []any{
+				sessions := []any{
 					map[string]any{"sleepId": "s1204", "startTime": "2026-12-03T21:14:00+00:00", "endTime": "2026-12-04T05:31:00+00:00", "durationMinutes": 497, "score": 93},
 					map[string]any{"sleepId": "nap", "startTime": "2026-12-03T13:00:00+00:00", "endTime": "2026-12-03T13:30:00+00:00", "durationMinutes": 30},
 					map[string]any{"sleepId": "s1201", "startTime": "2026-11-30T22:30:00+00:00", "endTime": "2026-12-01T05:30:00+00:00", "durationMinutes": 420},
-					map[string]any{"sleepId": "s1127", "startTime": "2026-11-26T23:00:00+00:00", "endTime": "2026-11-27T06:30:00+00:00", "durationMinutes": 450}}})
+					map[string]any{"sleepId": "s1127", "startTime": "2026-11-26T23:00:00+00:00", "endTime": "2026-11-27T06:30:00+00:00", "durationMinutes": 450}}
+				// A file many-naps stands for a sleeper of many naps: 120 on
+				// 3 December.
+				if _, err := os.Stat(filepath.Join(os.Getenv("ZEPPBRIDGE_DATA_DIR"), "many-naps")); err == nil {
+					naps := make([]any, 120)
+					for i := range naps {
+						naps[i] = sessions[1]
+					}
+					sessions = slices.Insert(sessions, 1, naps...)
+				}
+				offset, _ := p.Arguments["offset"].(float64)
+				limit, _ := p.Arguments["limit"].(float64)
+				from := min(int(offset), len(sessions))
+				answerSC(answer, map[string]any{"sessions": sessions[from:min(from+int(limit), len(sessions))]})
 			case p.Name == "get_sleep_detail":
 				det := map[string]map[string]any{"s1204": {"awake_minutes": 5, "wake_count": 4}, "s1201": {"awake_minutes": 10, "wake_count": 2},
 					"s1127": {"awake_minutes": 20, "wake_count": 6}}[fmt.Sprint(p.Arguments["sleepId"])]
@@ -255,6 +269,9 @@ func fakeCLI(args []string) int {
 		_ = out.Encode(map[string]any{"dataDir": dir, "ok": true, "lastCloudSyncAt": "2026-12-04T07:00:00+01:00"})
 		return exitOK
 	case "probe":
+		if _, err := os.Stat(filepath.Join(dir, "slow")); err == nil {
+			time.Sleep(10 * time.Second)
+		}
 		switch {
 		case token == "net":
 			_ = out.Encode(map[string]any{"imported": false, "results": []any{map[string]any{"errorCode": "err.core.network"}}})

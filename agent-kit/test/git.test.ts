@@ -288,6 +288,59 @@ test("checkout: a branch, a tag or a commit, detached; nothing is committed", as
   await assert.rejects(Workspace.checkout(repo, "--upload-pack=x", step()), /not a branch, a tag or a commit/);
 });
 
+test("checkout: every branch and tag with a depth too", async () => {
+  const bare = origin();
+  const w = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "seed3-")), "w");
+  git(os.tmpdir(), "clone", "--quiet", bare, w);
+  git(w, "commit", "--quiet", "--allow-empty", "-m", "second");
+  git(w, "push", "--quiet", "origin", "main");
+  git(w, "checkout", "--quiet", "-b", "agent/r10-s1");
+  fs.writeFileSync(path.join(w, "branch.txt"), "on the branch\n");
+  git(w, "add", ".");
+  git(w, "commit", "--quiet", "-m", "branch");
+  git(w, "tag", "v2");
+  git(w, "push", "--quiet", "origin", "agent/r10-s1", "v2");
+  // A file:// URL: a depth is ignored for a path.
+  const repo = repoOf(`file://${bare}`, { depth: 1 });
+  for (const ref of ["agent/r10-s1", "v2"]) {
+    const s = step();
+    const ws = await Workspace.checkout(repo, ref, s);
+    assert.ok(fs.existsSync(path.join(s.workTree, "branch.txt")), ref);
+    assert.equal(git(s.workTree, `--git-dir=${ws.gitDir}`, "rev-list", "--count", "HEAD").trim(), "1", ref);
+  }
+});
+
+test("a repository the agent makes in a submodule's folder runs nothing of the server's", async () => {
+  const bare = origin();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sub-"));
+  // The submodule, and the repository that has it at its commit.
+  const sub = path.join(dir, "sub");
+  git(dir, "init", "--quiet", sub);
+  fs.writeFileSync(path.join(sub, "f.txt"), "aaaa\n");
+  fs.writeFileSync(path.join(sub, ".gitattributes"), "f.txt filter=evil\n");
+  git(sub, "add", ".");
+  git(sub, "commit", "--quiet", "-m", "sub");
+  const sha = git(sub, "rev-parse", "HEAD").trim();
+  git(dir, "clone", "--quiet", bare, "w");
+  const w = path.join(dir, "w");
+  git(w, "update-index", "--add", "--cacheinfo", `160000,${sha},sub`);
+  git(w, "commit", "--quiet", "-m", "a submodule");
+  git(w, "push", "--quiet", "origin", "main");
+
+  const s = step();
+  const ws = await Workspace.open(repoOf(bare), { name: "app" }, { ...s, defaultBranch: "agent/r11-s1" });
+  const mark = path.join(s.root, "ran");
+  fs.cpSync(sub, path.join(s.workTree, "sub"), { recursive: true });
+  git(path.join(s.workTree, "sub"), "config", "filter.evil.clean", `touch ${mark}; cat`);
+  fs.writeFileSync(path.join(s.workTree, "sub", "f.txt"), "bbbb\n");
+  fs.writeFileSync(path.join(s.workTree, "b.txt"), "b\n");
+  const out = await ws.finish("agent r11").catch((e: Error) => e);
+  assert.equal(fs.existsSync(mark), false, "a filter of the agent's ran as the server");
+  assert.ok(!(out instanceof Error), String(out));
+  assert.deepEqual(out.files, ["b.txt"]);
+  assert.match(out.note ?? "", /submodules .*: sub$/);
+});
+
 test("ssh: one key, the host keys pinned, nothing of a file or an agent", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-"));
   const known = knownHostsFile(dir, "host.example ssh-ed25519 AAAA");

@@ -351,6 +351,24 @@ func andWhere(where, cond string) string {
 	return where + " AND " + cond
 }
 
+// emptyList refuses a call whose ids, or whose filter's doc, parent or level,
+// is a list with nothing in it, for what changes or deletes chunks. An empty
+// list sets no condition: in a search it asks for every document, but in a
+// delete, where it is what a caller's own query found, it would leave the
+// other fields to choose the chunks, those of every document.
+func emptyList(args map[string]any) error {
+	if l, ok := args["ids"].([]any); ok && len(l) == 0 {
+		return errors.New("ids: an empty list; leave it out to take what the filter matches")
+	}
+	m, _ := args["filter"].(map[string]any)
+	for _, k := range []string{"doc", "parent", "level"} {
+		if l, ok := m[k].([]any); ok && len(l) == 0 {
+			return fmt.Errorf("filter.%s: an empty list; leave it out to take every %s", k, k)
+		}
+	}
+	return nil
+}
+
 func strings1(name string, x any) ([]string, error) {
 	switch v := x.(type) {
 	case string:

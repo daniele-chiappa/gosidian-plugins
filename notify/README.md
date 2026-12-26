@@ -261,7 +261,10 @@ The page's texts are the preset's `strings`, English by default.
   "… and N more" (no image: a notice that had one says `[image]`); then
   each held question still open, with its buttons or its link, and its
   image. Past `limits.held` (100) held for a destination, the oldest
-  goes, and the digest counts it.
+  goes, and the digest counts it. A channel that is not there when they
+  end (the network, a server that answers 429 or 5xx) gets its digest and
+  its questions later: 1, 2, 4… minutes after, an hour apart at most, ten
+  times; a refusal (a chat that is not there) is not tried again.
 - **Grouping**: `send` with a `key`, to a destination that got the same key
   within `group_window`, is `grouped`: counted, not sent. When the window
   ends, one message says how many came, with the last one's text: "Disk
@@ -458,7 +461,7 @@ show`, then `gosidian plugin accept`).
 ```yaml
 services:
   notify:
-    image: ghcr.io/daniele-chiappa/gosidian-notify:0.4.1
+    image: ghcr.io/daniele-chiappa/gosidian-notify:0.4.2
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${NOTIFY_TOKEN:?}
@@ -518,7 +521,7 @@ The plugin is Go (1.27): one binary, `github.com/mark3labs/mcp-go` for MCP,
 normalization; mail, HTTP and TLS are the standard library's.
 
 ```bash
-docker build --build-arg VERSION=0.4.1 -t gosidian-notify:0.4.1 notify/
+docker build --build-arg VERSION=0.4.2 -t gosidian-notify:0.4.2 notify/
 notify/scripts/test.sh              # go vet, gofmt and go test -race in the image's Go, beside a real ntfy and a Mailpit
 notify/scripts/separation-test.sh   # the image as in production, on a network with no way out
 ```

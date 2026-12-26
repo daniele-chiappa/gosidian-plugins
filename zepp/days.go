@@ -112,7 +112,7 @@ func (p *Plugin) loadDays(ctx context.Context, from, today time.Time) (*dayData,
 		}
 	}
 
-	if err := p.loadNights(ctx, data, day); err != nil {
+	if err := p.loadNights(ctx, data, from, day); err != nil {
 		return nil, err
 	}
 	if err := p.loadWear(ctx, data, from, today); err != nil {
@@ -137,36 +137,47 @@ func (p *Plugin) loadDays(ctx context.Context, from, today time.Time) (*dayData,
 	return data, nil
 }
 
-// loadNights reads the sleep sessions, the newest 100, and for the main
-// one of each day its awakenings.
-func (p *Plugin) loadNights(ctx context.Context, data *dayData, day func(time.Time) *dayRecord) error {
-	raw, err := p.read(ctx, "list_sleep_sessions", map[string]any{"limit": 100})
-	if err != nil {
-		return err
-	}
-	b, _ := json.Marshal(raw)
-	var s struct {
-		Sessions []struct {
-			ID       string   `json:"sleepId"`
-			Start    string   `json:"startTime"`
-			End      string   `json:"endTime"`
-			Duration *float64 `json:"durationMinutes"`
-		} `json:"sessions"`
-	}
-	if err := json.Unmarshal(b, &s); err != nil {
-		return fmt.Errorf("ZeppBridge's sleep sessions: %w", err)
-	}
+// loadNights reads the sleep sessions back to the day from, naps too, and
+// for the main one of each day its awakenings.
+func (p *Plugin) loadNights(ctx context.Context, data *dayData, from time.Time, day func(time.Time) *dayRecord) error {
 	ids := map[*dayRecord]string{}
-	for _, x := range s.Sessions {
-		start, err1 := time.Parse(time.RFC3339, x.Start)
-		end, err2 := time.Parse(time.RFC3339, x.End)
-		d := day(end)
-		if err1 != nil || err2 != nil || d == nil || x.Duration == nil {
-			continue
+	// ZeppBridge gives them newest first, 100 at most.
+	const page, maxPages = 100, 20
+	for offset, more := 0, true; more && offset < page*maxPages; offset += page {
+		raw, err := p.read(ctx, "list_sleep_sessions", map[string]any{"limit": page, "offset": offset})
+		if err != nil {
+			return err
 		}
-		if d.night == nil || *x.Duration > d.night.minutes {
-			d.night = &nightInfo{start: start, end: end, minutes: *x.Duration}
-			ids[d] = x.ID
+		b, _ := json.Marshal(raw)
+		var s struct {
+			Sessions []struct {
+				ID       string   `json:"sleepId"`
+				Start    string   `json:"startTime"`
+				End      string   `json:"endTime"`
+				Duration *float64 `json:"durationMinutes"`
+			} `json:"sessions"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			return fmt.Errorf("ZeppBridge's sleep sessions: %w", err)
+		}
+		more = len(s.Sessions) >= page
+		for _, x := range s.Sessions {
+			start, err1 := time.Parse(time.RFC3339, x.Start)
+			end, err2 := time.Parse(time.RFC3339, x.End)
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			if end.Before(from) {
+				more = false
+			}
+			d := day(end)
+			if d == nil || x.Duration == nil {
+				continue
+			}
+			if d.night == nil || *x.Duration > d.night.minutes {
+				d.night = &nightInfo{start: start, end: end, minutes: *x.Duration}
+				ids[d] = x.ID
+			}
 		}
 	}
 	for d, id := range ids {

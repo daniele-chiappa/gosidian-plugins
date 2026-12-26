@@ -241,6 +241,7 @@ function runSSH(env: Env, args: string[], home: string, o: SSHOptions): Promise<
     let killed = false;
     let tooMuch = false;
     let sink: fs.WriteStream | undefined;
+    let lost: Error | undefined;
     const stop = () => {
       killed = true;
       child.kill("SIGKILL");
@@ -255,7 +256,14 @@ function runSSH(env: Env, args: string[], home: string, o: SSHOptions): Promise<
       });
       o.input.stdout!.pipe(child.stdin!);
     }
-    if (o.toFile) sink = fs.createWriteStream(o.toFile, { mode: 0o600 });
+    if (o.toFile) {
+      sink = fs.createWriteStream(o.toFile, { mode: 0o600 });
+      sink.on("error", (e) => {
+        // A full disk, say: it fails this step.
+        lost = e;
+        stop();
+      });
+    }
     child.stdout!.on("data", (b: Buffer) => {
       outBytes += b.length;
       if (o.maxBytes !== undefined && outBytes > o.maxBytes) {
@@ -280,7 +288,7 @@ function runSSH(env: Env, args: string[], home: string, o: SSHOptions): Promise<
       clearTimeout(timer);
       o.signal?.removeEventListener("abort", stop);
       const res = { code, stdout: Buffer.concat(out), stderr, killed, tooMuch };
-      if (sink) sink.end(() => resolve(res));
+      if (sink) sink.end(() => (lost ? reject(new StepError(`the step's output cannot be written here: ${lost.message}`)) : resolve(res)));
       else resolve(res);
     });
   });

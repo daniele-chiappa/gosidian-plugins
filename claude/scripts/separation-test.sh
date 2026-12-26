@@ -91,11 +91,11 @@ case "$repo" in
 	exit 1
 	;;
 esac
-left=$(docker exec "$NAME-plugin" sh -c 'ls /tmp/gosidian-claude | wc -l; ps -o user= | grep -c "^agent" || true' | tr '\n' ' ')
+left=$(docker exec "$NAME-plugin" sh -c 'ls /tmp/gosidian-claude | wc -l; ps -o user= | grep -c "^agent" || true; ls -d /tmp/left* /dev/shm/left* 2>/dev/null | wc -l' | tr '\n' ' ')
 case "$left" in
-"0 0 ") echo "ok: the step left no folder and no process" ;;
+"0 0 0 ") echo "ok: the step left no folder and no process" ;;
 *)
-	echo "FAIL: after the step, folders and agent processes: $left" >&2
+	echo "FAIL: after the step, folders, agent processes and files in the shared folders: $left" >&2
 	docker exec "$NAME-plugin" ps -o pid,user,args >&2
 	exit 1
 	;;

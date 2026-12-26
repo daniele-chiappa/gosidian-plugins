@@ -3,6 +3,8 @@
 // MCP, the cleanup.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { mockLLM, type Reply } from "./mock-llm.ts";
 import { mockMCP } from "./mock-mcp.ts";
 import { fileServer, git, origin, preset, stepDirs, testEnv } from "./helpers.ts";
@@ -259,4 +261,41 @@ test("gosidian's MCP that refuses the token, or a call without it, fails the ste
   } finally {
     await mcp.close();
   }
+});
+
+// inPlaceOfPi runs fn with a shell script in pi's place.
+async function inPlaceOfPi(script: string, fn: (env: Awaited<ReturnType<typeof testEnv>>["env"]) => Promise<void>) {
+  await withStep([], async ({ env }) => {
+    const bin = path.join(fs.mkdtempSync(path.join(path.dirname(env.runsDir), "pi-bin-")), "pi");
+    fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    await fn({ ...env, piBin: bin });
+  });
+}
+
+test("pi that ends before it reads a long prompt fails its step, and not the server", async () => {
+  await inPlaceOfPi("echo no such model >&2; exit 3", async (env) => {
+    await assert.rejects(runStep(env, { prompt: "x".repeat(2 << 20) }, undefined, never), (e: Error) => e instanceof StepError && /no such model/.test(e.message));
+  });
+});
+
+test("a process pi leaves with its output open does not hold the step", async () => {
+  const say = (o: object) => `echo '${JSON.stringify(o)}'`;
+  await inPlaceOfPi(["cat > /dev/null", "setsid sleep 20 &", say({ type: "turn_start" }), say({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "fatto" }], stopReason: "stop" } }), say({ type: "agent_settled" })].join("\n"), async (env) => {
+    const t0 = Date.now();
+    const res = await runStep(env, { prompt: "x" }, undefined, never);
+    assert.equal((res.output as any).text, "fatto");
+    assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+  });
+});
+
+test("a repository's commit that fails says what the step spent", async () => {
+  await withStep([
+    { toolCalls: [{ name: "write", args: { path: "repo/b.txt", content: "b" } }, { name: "write", args: { path: "repo/c.txt", content: "c" } }] },
+    { text: "Fatto." },
+  ], async ({ env }) => {
+    await assert.rejects(runStep(env, { prompt: "x", access: "edit", repo: { name: "app" } }, undefined, never, 0, META), (e: Error) => {
+      const spent = (e as StepError).spent as { usage?: { total_tokens?: number } } | undefined;
+      return e instanceof StepError && /2 files changed, at most 1/.test(e.message) && (spent?.usage?.total_tokens ?? 0) > 0;
+    });
+  }, `repos:\n  - name: app\n    url: ${origin()}\n    max_files: 1`);
 });

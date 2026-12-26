@@ -12,7 +12,8 @@ import { spawn } from "node:child_process";
 import { Ajv } from "ajv";
 import { ACCESS, META, waitOf, type Access, type MCPLevel } from "./kit/contract.ts";
 import { RepoError, Workspace, type RepoRequest } from "./kit/git.ts";
-import { killUser, signalGroup } from "./kit/signal.ts";
+import { killUser, signalGroup, type SlotUser } from "./kit/signal.ts";
+import { makeRoot, openToServer, removeStep } from "./kit/slot.ts";
 import { accessTools, endpointOf, nodeSchema, type Effort, type MCPGrant, type Model, type Preset } from "./preset.ts";
 import { Lines, RunState, addUsage, noUsage, type Usage } from "./events.ts";
 import { check, correction, extractJSON, instructions, schemaError } from "./schema.ts";
@@ -43,8 +44,9 @@ export interface Env {
   runsDir: string;
   // agentUid/agentGid run pi as another user, when the server is root: it
   // then reads neither the key nor the server's environment. Each slot of
-  // PI_WORKERS has a user of its own (agentUid + slot), so the end of a step
-  // can stop every process its user left behind.
+  // PI_WORKERS has a user and a group of its own (agentUid + slot, agentGid
+  // + slot): the end of a step can stop every process its user left behind,
+  // and no other slot's user enters its folder.
   agentUid?: number;
   agentGid?: number;
   maxFilesBytes: number;
@@ -262,12 +264,13 @@ export function originOf(meta: Record<string, unknown> | undefined): { project?:
   return { ...(typeof project === "string" && project ? { project } : {}), ...(typeof run === "string" && run ? { run } : {}) };
 }
 
-// repoStep runs a step of the repository's: its error fails the node.
-async function repoStep<T>(fn: () => Promise<T>): Promise<T> {
+// repoStep runs a step of the repository's: its error fails the node, with
+// what the step spent before it.
+async function repoStep<T>(fn: () => Promise<T>, spent?: Record<string, unknown>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof RepoError) throw new StepError(e.message);
+    if (e instanceof RepoError) throw new StepError(e.message, spent);
     throw e;
   }
 }
@@ -307,13 +310,14 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
   // in are sticky: pi cannot rename or replace what the server wrote (its
   // configuration, which a relaunch reads again; repo/, which the server
   // commits from).
-  mkdir(root, 0o711);
+  const user = userOf(env, slot);
+  makeRoot(root, user);
   for (const d of [dirs.home, dirs.session, dirs.out]) mkdir(d, 0o777);
   for (const d of [dirs.agent, dirs.work]) mkdir(d, 0o1777);
   mkdir(dirs.in, 0o755);
 
   let proxyUsed = 0;
-  const grant = env.proxy.grant({ left: () => budget - proxyUsed, usage: (n) => (proxyUsed += n) });
+  const grant = env.proxy.grant({ model: model.id, left: () => budget - proxyUsed, usage: (n) => (proxyUsed += n) });
   const started = Date.now();
   try {
     if (mcp) await checkMCP(mcp, signal);
@@ -381,15 +385,22 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
         out.json = (got as { value: unknown }).value;
       }
       if (mcp) out.mcp = { level: mcp.level, url: mcp.url };
-      if (ws) out.repo = await repoStep(() => ws.finish(commitMessage(p, s.prompt, st.text, meta)));
+      // What the agent wrote for itself alone is the server's to read too.
+      await openToServer([dirs.out, ...(ws ? [ws.workTree] : [])], user);
+      if (ws) out.repo = await repoStep(() => ws.finish(commitMessage(p, s.prompt, st.text, meta)), spent());
       const { files, skipped } = collect(dirs.out, env.maxOutFiles, env.maxOutBytes);
       if (skipped.length) out.skipped = skipped;
       return { output: out, files };
     }
   } finally {
     grant.revoke();
-    fs.rmSync(root, { recursive: true, force: true });
+    await removeStep(root, [dirs.agent, dirs.home, dirs.session, dirs.work, dirs.out], user, env.log);
   }
+}
+
+// userOf is the user and the group of a slot, when the server is root.
+function userOf(env: Env, slot: number): SlotUser | undefined {
+  return env.agentUid !== undefined ? { uid: env.agentUid + slot, gid: (env.agentGid ?? env.agentUid) + slot } : undefined;
 }
 
 // inlined is the text files of in/ for the prompt, within maxBytes
@@ -529,7 +540,7 @@ function runPi(
   slot: number,
 ): Promise<PiRun> {
   return new Promise((resolve, reject) => {
-    const user = env.agentUid !== undefined ? { uid: env.agentUid + slot, gid: env.agentGid ?? env.agentUid } : undefined;
+    const user = userOf(env, slot);
     const st = new RunState() as PiRun;
     st.stderr = "";
     st.exit = null;
@@ -578,17 +589,36 @@ function runPi(
     child.stderr.on("data", (c: Buffer) => {
       if (st.stderr.length < 4000) st.stderr += c.toString("utf8");
     });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      lines.end(onLine);
+    child.stdin.on("error", () => {
+      // it ended before reading the prompt: its exit says why
+    });
+    const settle = () => {
       clearTimeout(timer);
       if (stopping) clearTimeout(stopping);
       signal.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (e) => {
+      settle();
+      reject(e);
+    });
+    let drain: NodeJS.Timeout | undefined;
+    child.on("exit", () => {
+      settle();
       // A tool's command runs in a group of its own (bash's background
       // jobs too): the slot's user stops all its processes; without one,
-      // what is left of its group.
+      // what is left of its group. At pi's exit, not at the close of its
+      // output, which such a process may hold open for as long as it runs.
       if (user) killUser(user);
       else signalGroup(child.pid, "SIGKILL");
+      drain = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 2000);
+    });
+    child.on("close", (code) => {
+      settle();
+      if (drain) clearTimeout(drain);
+      lines.end(onLine);
       st.exit = code;
       st.stderr = st.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 600);
       resolve(st);

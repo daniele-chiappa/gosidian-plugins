@@ -33,17 +33,20 @@ export async function fetchTo(f: FileRef, dest: string, max: number, signal: Abo
   const r = await fetch(f.url!, { signal, redirect: "error" });
   if (r.status !== 200 || !r.body) throw new NodeError(`${name}: fetching it answered ${r.status}`);
   const h = crypto.createHash("sha256");
-  const out = fs.createWriteStream(dest, { mode: 0o640, flags: "wx" });
+  const out = await fs.promises.open(dest, "wx", 0o640).catch((e: Error) => {
+    throw new NodeError(`${name}: it cannot be written: ${e.message}`);
+  });
   let got = 0;
   try {
     for await (const chunk of r.body) {
       got += chunk.length;
       if (got > max) throw new NodeError(`${name}: more than ${formatBytes(max)} (a zip at most limits.max_bytes and 8 MiB)`);
       h.update(chunk);
-      if (!out.write(chunk)) await new Promise<void>((ok) => out.once("drain", () => ok()));
+      // A full disk fails this publish, with its reason.
+      await out.writeFile(chunk);
     }
   } finally {
-    await new Promise<void>((ok) => out.end(() => ok()));
+    await out.close();
   }
   if (f.size !== undefined && got !== f.size) throw new NodeError(`${name}: ${got} bytes came, gosidian said ${f.size}`);
   if (f.sha256 && h.digest("hex") !== f.sha256.toLowerCase()) throw new NodeError(`${name}: what came is not the file gosidian named (its SHA-256 differs)`);

@@ -4,6 +4,18 @@ The changes of the `storage` plugin, newest first. A tag
 `storage/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-storage:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.12] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **`move` never replaces what is there**: over WebDAV a file moved onto a
+  folder's name took the folder's place, with all it held; and a
+  destination the server did not answer about was taken as free. Both are
+  refused now.
+- The file of an export whose ticket is past is removed when it is asked
+  for.
+
 ## [0.2.11] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

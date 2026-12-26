@@ -17,6 +17,8 @@ export interface Upstream {
 }
 
 export interface Grant {
+  // model is the step's, the only one it may ask for.
+  model?: string;
   // left is the tokens the step may still use.
   left(): number;
   usage(total: number): void;
@@ -60,7 +62,8 @@ export class LLMProxy {
     const auth = req.headers.authorization ?? "";
     const g = this.grants.get(auth.replace(/^Bearer\s+/i, ""));
     if (!g) return send(res, 401, "no such step");
-    if (req.method !== "POST" || !req.url?.startsWith("/v1/")) return send(res, 404, "only POST /v1/…");
+    // The endpoint's key opens more than the model's answers.
+    if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(res, 404, "only POST /v1/chat/completions");
     const raw = await readBody(req);
     let body: any;
     try {
@@ -68,6 +71,7 @@ export class LLMProxy {
     } catch {
       return send(res, 400, "the request is not JSON");
     }
+    if (g.model !== undefined && body?.model !== g.model) return send(res, 400, `the step's model is ${g.model}`);
     const left = g.left();
     // 400, not 429: pi retries a 429, and the budget will not come back.
     if (left <= 0) return send(res, 400, "the step used its token budget (max_tokens)");
@@ -91,15 +95,18 @@ export class LLMProxy {
     });
     res.writeHead(up.status, { "content-type": up.headers.get("content-type") ?? "application/json" });
     const counter = new UsageCounter(up.headers.get("content-type") ?? "");
-    if (up.body) {
-      for await (const chunk of up.body) {
+    try {
+      for await (const chunk of up.body ?? []) {
         counter.push(chunk);
         res.write(chunk);
       }
+      res.end();
+    } finally {
+      // Cut short, an answer counts for the usage it said until then, on an
+      // endpoint that says it along the way.
+      const total = counter.total();
+      if (total > 0) g.usage(total);
     }
-    res.end();
-    const total = counter.total();
-    if (total > 0) g.usage(total);
   }
 }
 

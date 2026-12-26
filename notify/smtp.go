@@ -264,19 +264,18 @@ func smtpConnect(ctx context.Context, o smtpOptions) (*smtpConn, error) {
 	return c, nil
 }
 
+// tlsConfig checks the server's certificate against the preset's host, a
+// name or an address: crypto/tls sends no SNI for an address, and refuses
+// to connect with no name to check.
 func (o smtpOptions) tlsConfig() *tls.Config {
 	if o.TLSConfig != nil {
 		cfg := o.TLSConfig.Clone()
-		if cfg.ServerName == "" && net.ParseIP(o.Host) == nil {
+		if cfg.ServerName == "" {
 			cfg.ServerName = o.Host
 		}
 		return cfg
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if net.ParseIP(o.Host) == nil {
-		cfg.ServerName = o.Host
-	}
-	return cfg
+	return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: o.Host}
 }
 
 func dnsMessage(e *net.DNSError) string {

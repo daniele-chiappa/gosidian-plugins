@@ -3,10 +3,13 @@
 // preview, the methods, the expiry, and no way to list or tell the ids.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { ID, newId } from "../src/store.ts";
-import { fileServer, preset, publishSite, raw, site, startApp, type Raw } from "./helpers.ts";
+import { fetchTo } from "../src/files.ts";
+import { fileServer, preset, publishSite, raw, site, startApp, tmp, zip, type Raw } from "./helpers.ts";
 
 const SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads";
 
@@ -229,5 +232,50 @@ test("connect: self names the preview's own folder, by its address and the reque
   } finally {
     await files.close();
     await t.close();
+  }
+});
+
+test("a reader who goes away before the end leaves no file open", async () => {
+  const t = await startApp(preset());
+  const files = await fileServer();
+  try {
+    const out = await publishSite(t, await t.client(), files, site([{ name: "big.json", data: crypto.randomBytes(3 << 20).toString("base64") }]));
+    const open = () =>
+      fs.readdirSync("/proc/self/fd").filter((fd) => {
+        try {
+          return fs.readlinkSync(`/proc/self/fd/${fd}`).endsWith("/big.json");
+        } catch {
+          return false;
+        }
+      }).length;
+    for (let i = 0; i < 5; i++) {
+      await new Promise<void>((ok, fail) => {
+        const req = http.get(`${t.httpURL}/p/${out.id}/big.json`, (res) => {
+          res.once("data", () => {
+            res.destroy();
+            ok();
+          });
+        });
+        req.on("error", fail);
+      });
+    }
+    for (let i = 0; i < 50 && open() > 0; i++) await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(open(), 0);
+    // And a whole one still comes whole.
+    assert.equal((await raw(t.httpURL, `/p/${out.id}/big.json`)).body.length, 4 << 20);
+  } finally {
+    await files.close();
+    await t.close();
+  }
+});
+
+test("a zip that cannot be written fails its publish, with the reason", async () => {
+  const files = await fileServer();
+  try {
+    const ref = files.ref("site.zip", zip(site()));
+    const dest = path.join(tmp("preview-fetch-"), "missing", "x.zip");
+    await assert.rejects(fetchTo(ref, dest, 1 << 20, AbortSignal.timeout(5000)), /site\.zip: it cannot be written: ENOENT/);
+  } finally {
+    await files.close();
   }
 });

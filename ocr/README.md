@@ -137,7 +137,7 @@ slot and 8k); on a CPU (6 cores of a Ryzen 7 5700G) about 100 s a page.
 ```yaml
 services:
   gosidian-ocr:
-    image: ghcr.io/daniele-chiappa/gosidian-ocr:0.2.4
+    image: ghcr.io/daniele-chiappa/gosidian-ocr:0.2.5
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${OCR_TOKEN:?}
@@ -173,7 +173,9 @@ docling.
 
 A page goes to the model as an image of 200 dpi, its longer side at most
 4000 pixels, eight pages at a time (twice `OCR_CONCURRENCY`): their images
-stay in memory meanwhile, about 12 MB a page of A4.
+stay in memory meanwhile, about 12 MB a page of A4. An image goes as it
+looks: turned as its EXIF says, on white where it is transparent, 16 bits a
+sample brought to 8.
 
 ## Limits
 
@@ -186,7 +188,7 @@ stay in memory meanwhile, about 12 MB a page of A4.
 ## Building
 
 ```bash
-docker build --build-arg VERSION=0.2.4 -t gosidian-ocr:0.2.4 ocr/
+docker build --build-arg VERSION=0.2.5 -t gosidian-ocr:0.2.5 ocr/
 ```
 
 The image is built for amd64 (about 300 MB: no model, no torch).

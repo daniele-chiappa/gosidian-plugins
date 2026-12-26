@@ -73,12 +73,12 @@ import uvicorn
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from PIL import Image
+from PIL import Image, ImageOps
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.2.4")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.2.5")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 SERVER_URL = os.environ.get("OCR_SERVER_URL", "").strip().rstrip("/")
 API_KEY = os.environ.get("OCR_API_KEY", "").strip()
@@ -381,9 +381,25 @@ def page_count(path: pathlib.Path, ext: str) -> int:
         raise ConvertError(f"{path.name}: not an image Pillow can open ({e})") from None
 
 
+def page_image(img: Image.Image) -> Image.Image:
+    """An image's frame as the page it shows, in RGB: turned as its EXIF
+    says, 16 bits a sample brought to 8 (Pillow would cut them, and a grey
+    scan come out white), on white where it is transparent."""
+    if img.getexif().get(0x0112, 1) != 1:
+        img = ImageOps.exif_transpose(img)
+    if img.mode.startswith("I;16"):
+        img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+    if img.has_transparency_data:
+        img = img.convert("RGBA")
+        page = Image.new("RGBA", img.size, "white")
+        page.alpha_composite(img)
+        img = page
+    return img.convert("RGB")
+
+
 def render(path: pathlib.Path, ext: str, numbers: list[int], dpi: int) -> list[Image.Image]:
     """The pages as RGB images: a PDF's drawn at dpi, an image's frames as
-    they are; the longer side at most MAX_SIDE."""
+    they look (page_image); the longer side at most MAX_SIDE."""
     out = []
     if ext == "pdf":
         import pypdfium2 as pdfium
@@ -403,7 +419,7 @@ def render(path: pathlib.Path, ext: str, numbers: list[int], dpi: int) -> list[I
         with Image.open(path) as img:
             for n in numbers:
                 img.seek(n - 1)
-                frame = img.convert("RGB")
+                frame = page_image(img)
                 if max(frame.size) > MAX_SIDE:
                     frame.thumbnail((MAX_SIDE, MAX_SIDE))
                 out.append(frame)

@@ -4,6 +4,16 @@ The changes of the `ocr` plugin, newest first. A tag `ocr/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-ocr:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.5] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **An image is read as it looks**: a photo turned by its EXIF went to the
+  model on its side, black ink on a transparent ground as black on black,
+  and a grey scan of 16 bits a sample as a white page, which came back
+  empty without a word.
+
 ## [0.2.4] — 2026-12-18
 
 The image built again with Debian's security fixes; nothing changes in the

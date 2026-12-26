@@ -137,14 +137,17 @@ of its reach:
   header.
 - **Claude Code runs as another user.** The server runs as root with only
   the `SETUID` and `SETGID` capabilities. It runs Claude Code as the user
-  of its slot (`agent1` to `agent8`, uid 10001 up), who reads neither the
-  server's environment (the credential, the plugin's token) nor the files
-  only root reads. A limit of the step, or the call's cancellation, stops
-  Claude Code at once: the server, without `CAP_KILL`, signals it as that
-  user. At the end of a step that user's processes are stopped, those a
-  tool left behind included.
+  of its slot (`agent1` to `agent8`, uid and group 10001 up), who reads
+  neither the server's environment (the credential, the plugin's token),
+  the files only root reads, nor the folder of another slot's step. A
+  limit of the step, or the call's cancellation, stops Claude Code at
+  once: the server, without `CAP_KILL`, signals it as that user. At the
+  end of a step that user's processes are stopped, those a tool left behind
+  included, and what it left in `/tmp`, `/var/tmp` and `/dev/shm`, which
+  every step sees, is removed.
 - **The files given back are files.** A link in `out/` (made with Bash) is
-  skipped: the server reads only regular files of one link.
+  skipped, and `out/` itself cannot be replaced: the server reads only
+  regular files of one link.
 - **The repository's credentials never reach Claude Code.** The server
   clones, commits and pushes, with the deploy key and the pull requests'
   token of the preset, files only root reads; the agent only edits the
@@ -190,7 +193,7 @@ a session is kept and resumed.
 ```yaml
 services:
   claude:
-    image: ghcr.io/daniele-chiappa/gosidian-claude:0.6.0
+    image: ghcr.io/daniele-chiappa/gosidian-claude:0.6.1
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${CLAUDE_PLUGIN_TOKEN:?}
@@ -809,7 +812,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 | `CLAUDE_RUNS_DIR` | `/tmp/gosidian-claude` | the steps' folders |
 | `CLAUDE_MAX_FILES_BYTES` | 256 MiB | the files of one step together |
 | `CLAUDE_MAX_OUT_FILES`, `CLAUDE_MAX_OUT_BYTES` | 50, 50 MiB | the files given back |
-| `CLAUDE_UID`, `CLAUDE_GID` | 10001 | the first slot's user, as root |
+| `CLAUDE_UID`, `CLAUDE_GID` | 10001 | the first slot's user and group, as root |
 | `PORT` | 8000 | MCP at `/mcp`, `GET /health` without a token |
 
 `/health` says the version in use (`claude_code`) and what the store is
@@ -820,7 +823,7 @@ refused until the next works ([when an update fails](#when-an-update-fails)).
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.6.0 --build-context kit=agent-kit -t gosidian-claude:0.6.0 claude/
+docker build --build-arg VERSION=0.6.1 --build-context kit=agent-kit -t gosidian-claude:0.6.1 claude/
 claude/scripts/test.sh               # types and tests, in the image's Node
 claude/scripts/separation-test.sh    # the image as in production: users, secrets, links, leftovers
 TOKEN_FILE=… claude/scripts/smoke-test.sh   # the real Claude Code and API: install, probe, run, version, usage

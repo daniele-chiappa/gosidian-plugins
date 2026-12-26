@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { Ajv } from "ajv";
 import { ACCESS, accessTools, isAnthropic, modelOf, runSchema, type Model, type Preset, type Prices } from "./preset.ts";
 import { AGENT_TOOL, Lines, StreamState, type Outcome } from "./events.ts";
@@ -17,7 +17,8 @@ import { origin } from "./steps.ts";
 import { agentsEnv, agentsFile, checkAgentsVersion, subAgentsOf, type AgentSetting } from "./agents.ts";
 import { META, waitOf, type MCPLevel } from "./kit/contract.ts";
 import { RepoError, Workspace, type RepoRequest } from "./kit/git.ts";
-import { killUser, signalGroup } from "./kit/signal.ts";
+import { killUser, signalGroup, type SlotUser } from "./kit/signal.ts";
+import { makeRoot, openToServer, removeStep } from "./kit/slot.ts";
 import type { AnthropicProxy, Tokens } from "./proxy.ts";
 import type { Info, Subscription } from "./subscription.ts";
 import type { Prober, Versions } from "./versions.ts";
@@ -40,9 +41,10 @@ export interface Env {
   runsDir: string;
   // agentUid/agentGid run Claude Code as another user, when the server is
   // root: it then reads neither the credential nor the server's
-  // environment. Each slot of CLAUDE_WORKERS has a user of its own
-  // (agentUid + slot), so the end of a step can stop every process its
-  // user left behind.
+  // environment. Each slot of CLAUDE_WORKERS has a user and a group of its
+  // own (agentUid + slot, agentGid + slot): the end of a step can stop every
+  // process its user left behind, and no other slot's user enters its
+  // folder.
   agentUid?: number;
   agentGid?: number;
   maxFilesBytes: number;
@@ -449,19 +451,33 @@ export function runClaude(o: RunOptions): Promise<ClaudeRun> {
     child.stdin.on("error", () => {
       // it ended before reading the prompt: its exit says why
     });
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    child.on("close", (code) => {
-      lines.end(onLine);
+    const settle = () => {
       clearTimeout(timer);
       if (stopping) clearTimeout(stopping);
       o.signal.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (e) => {
+      settle();
+      reject(e);
+    });
+    let drain: NodeJS.Timeout | undefined;
+    child.on("exit", () => {
+      settle();
       // A tool's command may run in a group of its own: the slot's user
-      // stops all its processes; without one, what is left of its group.
+      // stops all its processes; without one, what is left of its group. At
+      // Claude Code's exit, not at the close of its output, which such a
+      // process may hold open for as long as it runs.
       if (o.user) killUser(o.user);
       else signalGroup(child.pid, "SIGKILL");
+      drain = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 2000);
+    });
+    child.on("close", (code) => {
+      settle();
+      if (drain) clearTimeout(drain);
+      lines.end(onLine);
       st.exit = code;
       st.stderr = st.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 600);
       resolve(st);
@@ -480,38 +496,20 @@ interface Dirs {
   out: string;
 }
 
-function makeDirs(runsDir: string): Dirs {
+function makeDirs(runsDir: string, user: SlotUser | undefined): Dirs {
   const id = crypto.randomBytes(8).toString("hex");
   const root = path.join(runsDir, `step-${id}`);
   const d = { id, root, home: path.join(root, "home"), work: path.join(root, "work"), in: path.join(root, "work", "in"), out: path.join(root, "work", "out") };
   // Written by the server, read by Claude Code: in/ and the system prompt.
-  // Written by Claude Code too: home, work, out.
-  mkdir(root, 0o711);
-  for (const x of [d.home, d.work, d.out]) mkdir(x, 0o777);
+  // Written by Claude Code too: home, work, out. work/ is sticky: the
+  // slot's user cannot rename or replace in/, out/ and repo/, which the
+  // server reads as root (a link in the place of out/ would hand it another
+  // folder's files).
+  makeRoot(root, user);
+  for (const x of [d.home, d.out]) mkdir(x, 0o777);
+  mkdir(d.work, 0o1777);
   mkdir(d.in, 0o755);
   return d;
-}
-
-// removeStep removes a step's folder. Claude Code makes folders of its own
-// with mode 0700 (~/.claude), which the server, root without
-// CAP_DAC_OVERRIDE, can neither read nor empty: the step's user empties
-// home and work first, then the server removes the rest. A folder left
-// behind is logged; it never fails the step, whose result is already made.
-function removeStep(dirs: Dirs, user: { uid: number; gid: number } | undefined, log: Env["log"]): void {
-  if (user) {
-    spawnSync("/bin/sh", ["-c", 'rm -rf -- "$0"/* "$0"/.[!.]* "$0"/..?* "$1"/* "$1"/.[!.]* "$1"/..?* 2>/dev/null; true', dirs.home, dirs.work], {
-      env: { PATH: "/usr/bin:/bin" },
-      cwd: "/",
-      stdio: "ignore",
-      timeout: 60_000,
-      ...user,
-    });
-  }
-  try {
-    fs.rmSync(dirs.root, { recursive: true, force: true });
-  } catch (e) {
-    log("a step's folder was left behind", { dir: dirs.root, error: (e as Error).message });
-  }
 }
 
 function mkdir(d: string, mode: number): void {
@@ -519,8 +517,9 @@ function mkdir(d: string, mode: number): void {
   fs.chmodSync(d, mode);
 }
 
-function userOf(env: Env, slot: number): { uid: number; gid: number } | undefined {
-  return env.agentUid !== undefined ? { uid: env.agentUid + slot, gid: env.agentGid ?? env.agentUid } : undefined;
+// userOf is the user and the group of a slot, when the server is root.
+function userOf(env: Env, slot: number): SlotUser | undefined {
+  return env.agentUid !== undefined ? { uid: env.agentUid + slot, gid: (env.agentGid ?? env.agentUid) + slot } : undefined;
 }
 
 function limitText(limit: string, s: Settings, runCaps: boolean): string {
@@ -544,13 +543,11 @@ export function priceOf(t: Tokens, c: Prices): number {
 }
 
 // openRepo clones the step's repository into work/repo, on the step's
-// branch. work/ becomes sticky, so the slot's user cannot rename or replace
-// repo/, and the agent's git configuration lets it read the git folder,
-// which is the server's.
+// branch; the agent's git configuration lets it read the git folder, which
+// is the server's.
 async function openRepo(p: Preset, req: RepoRequest, dirs: Dirs, meta: Record<string, unknown> | undefined, signal: AbortSignal): Promise<Workspace> {
   const repo = p.repos.find((r) => r.name === req.name);
   if (!repo) throw new StepError(`the preset has no repository ${req.name}`);
-  fs.chmodSync(dirs.work, 0o1777);
   const run = (origin(meta).run ?? "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "run";
   const ws = await repoStep(() => Workspace.open(repo, req, { root: dirs.root, workTree: path.join(dirs.work, "repo"), defaultBranch: `${repo.branch_prefix}${run}-${dirs.id}`, signal }));
   const cfg = path.join(dirs.home, ".gitconfig");
@@ -559,12 +556,13 @@ async function openRepo(p: Preset, req: RepoRequest, dirs: Dirs, meta: Record<st
   return ws;
 }
 
-// repoStep runs a step of the repository's: its error fails the node.
-async function repoStep<T>(fn: () => Promise<T>): Promise<T> {
+// repoStep runs a step of the repository's: its error fails the node, with
+// what the step spent before it.
+async function repoStep<T>(fn: () => Promise<T>, spent?: Record<string, unknown>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof RepoError) throw new StepError(e.message);
+    if (e instanceof RepoError) throw new StepError(e.message, spent);
     throw e;
   }
 }
@@ -613,7 +611,7 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
         ? { id: s.session!, resume: true, snapshotOff, data: got.data, costBefore: got.meta.cost ?? 0 }
         : { id: crypto.randomUUID(), resume: false, snapshotOff, costBefore: 0, ...(got ? { note: got.reason } : {}) };
     }
-    const dirs = makeDirs(env.runsDir);
+    const dirs = makeDirs(env.runsDir, userOf(env, slot));
     let used = 0;
     const tokens: Tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
     const seen = new Map<string, Set<string | null>>();
@@ -719,8 +717,10 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
         const status = run.state.init?.mcp[MCP_SERVER];
         out.mcp = { level: mcp.level, url: mcp.url, ...(status ? { status } : {}) };
       }
+      // What the agent wrote for itself alone is the server's to read too.
+      await openToServer([dirs.out, ...(ws ? [ws.workTree] : [])], userOf(env, slot));
       // Only a step that succeeded commits.
-      if (ws) out.repo = await repoStep(() => ws.finish(commitMessage(p, s.prompt, o.text, meta)));
+      if (ws) out.repo = await repoStep(() => ws.finish(commitMessage(p, s.prompt, o.text, meta)), spent(o));
       if (endpoint.auth === "oauth") out.subscription = subscriptionNow(env.subscription);
       const { files, skipped } = collect(dirs.out, env.maxOutFiles, env.maxOutBytes);
       if (skipped.length) out.skipped = skipped;
@@ -729,7 +729,7 @@ export async function runStep(env: Env, args: Record<string, unknown>, tokensLef
       return { output: out, files };
     } finally {
       grant.revoke();
-      removeStep(dirs, userOf(env, slot), env.log);
+      await removeStep(dirs.root, [dirs.home, dirs.work, dirs.out], userOf(env, slot), env.log);
     }
   }));
 }
@@ -775,7 +775,7 @@ export class ClaudeProber implements Prober {
     if (!model) return Promise.reject(new Error("the preset has no model on an Anthropic endpoint"));
     const t: Target = { model: { ...model, effort: false }, compatible: false };
     return this.withSlot(async (slot) => {
-      const dirs = makeDirs(this.env.runsDir);
+      const dirs = makeDirs(this.env.runsDir, userOf(this.env, slot));
       const grant = this.env.proxy.grant({ endpoint: model.endpoint, left: () => Number.POSITIVE_INFINITY, usage: () => {} });
       try {
         const sysFile = path.join(dirs.root, "system.md");
@@ -802,7 +802,7 @@ export class ClaudeProber implements Prober {
         return o.model;
       } finally {
         grant.revoke();
-        removeStep(dirs, userOf(this.env, slot), this.env.log);
+        await removeStep(dirs.root, [dirs.home, dirs.work, dirs.out], userOf(this.env, slot), this.env.log);
       }
     });
   }

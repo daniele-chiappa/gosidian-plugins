@@ -4,9 +4,19 @@ The changes of the `zepp` plugin, newest first. A tag `zepp/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-zepp:X.Y.Z`, and its release
 notes are its section here.
 
-## [Unreleased]
+## [0.5.2] — 2026-12-26
 
-## [0.5.1] — 2026-12-28
+The manifest is the same but for the version.
+
+### Fixed
+- A first sync stopped while it looked for the account's region (its time
+  over, a canceled run) left the last one tried as the account's, and every
+  sync after it asked the wrong region: the next one looks again.
+- `zepp.periods` over many days with many naps (more than 100 sleep
+  sessions, naps counted) left the oldest nights without bedtime, wake time
+  and awakenings.
+
+## [0.5.1] — 2026-12-24
 
 ZeppBridge 3.4.1 in place of 3.4.0. Its library has a new schema (v63
 over v60), which the plugin upgrades by itself at its first start, as

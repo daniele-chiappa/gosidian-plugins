@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -200,6 +202,16 @@ func TestPlugin(t *testing.T) {
 				t.Errorf("get: %v", out)
 			}
 			call(t, p, "delete", proj, map[string]any{"collection": "procedure"}, "needs ids or a filter")
+			// An empty list beside another field is no filter that takes
+			// every document.
+			for _, op := range []string{"delete", "update"} {
+				call(t, p, op, proj, map[string]any{"collection": "procedure", "meta": map[string]any{"seen": true}, "ids": []any{},
+					"filter": map[string]any{"doc": "guide/basilico.md"}}, "ids: an empty list")
+				for _, k := range []string{"doc", "parent"} {
+					call(t, p, op, proj, map[string]any{"collection": "procedure", "meta": map[string]any{"seen": true},
+						"filter": map[string]any{k: []any{}, "level": []any{float64(0), float64(1)}}}, "filter."+k+": an empty list")
+				}
+			}
 			out = call(t, p, "delete", proj, map[string]any{"collection": "procedure", "filter": map[string]any{"doc": "guide/basilico.md"}}, "")
 			if out["deleted"] != float64(2) {
 				t.Errorf("delete: %v", out)
@@ -801,6 +813,59 @@ func TestPlugin_Rerank(t *testing.T) {
 			out = call(t, p, "collections", proj, map[string]any{}, "")
 			if out["rerankers"] != "rr" || out["default_reranker"] != "rr" {
 				t.Errorf("collections: %v", out)
+			}
+		})
+	}
+}
+
+// together is a store that answers its first two questions on a collection
+// at once: each caller finds none.
+type together struct {
+	Store
+	n     atomic.Int32
+	first sync.WaitGroup
+}
+
+func (s *together) Collection(ctx context.Context, project, name string) (Collection, bool, error) {
+	c, ok, err := s.Store.Collection(ctx, project, name)
+	if s.n.Add(1) <= 2 {
+		s.first.Done()
+		s.first.Wait()
+	}
+	return c, ok, err
+}
+
+// TestPlugin_FirstTogether: two batches of a collection that is not there
+// yet, handed together, are both stored: one makes it, the other finds it.
+func TestPlugin_FirstTogether(t *testing.T) {
+	for _, b := range backends(t) {
+		t.Run(b.name, func(t *testing.T) {
+			p, _ := testPlugin(t, b, QueryOff)
+			proj := uniq("insieme")
+			t.Cleanup(func() { _ = p.store.Drop(context.Background(), proj, "x") })
+			s := &together{Store: p.store}
+			s.first.Add(2)
+			p.store = s
+			var wg sync.WaitGroup
+			for _, id := range []string{"a", "b"} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for _, o := range p.operations() {
+						if o.name != "upsert" {
+							continue
+						}
+						res, err := p.handle(o)(context.Background(), callReq(proj, map[string]any{"collection": "x",
+							"chunks": []any{map[string]any{"id": id, "text": "impastare la farina"}}}))
+						if err != nil || res.IsError {
+							t.Errorf("%s: %v %+v", id, err, res)
+						}
+					}
+				}()
+			}
+			wg.Wait()
+			if out := call(t, p, "list", proj, map[string]any{"collection": "x"}, ""); out["total"] != float64(2) {
+				t.Errorf("stored: %v", out)
 			}
 		})
 	}

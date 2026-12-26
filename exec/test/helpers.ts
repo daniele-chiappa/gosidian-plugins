@@ -138,8 +138,9 @@ export function alive(pid: number): boolean {
 // fakeSSH writes a fake ssh into dir: it reads ssh's options as the plugin
 // gives them, logs them, checks the pinned host keys for the fake key
 // "fake-host-key-ok", and runs the command here with sh, as the host would.
-// A host named down refuses the connection; on a host named bare, only the
-// tools of bin/ are in the PATH (no timeout).
+// A host named down refuses the connection; with one named full, the file
+// the server brings the output back in cannot be written; on a host named
+// bare, only the tools of bin/ are in the PATH (no timeout).
 export function fakeSSH(dir: string): { bin: string; log: string; calls(): string[][] } {
   const bin = path.join(dir, "ssh");
   const log = path.join(dir, "ssh.log");
@@ -171,6 +172,7 @@ case $dest in
 esac
 grep -q fake-host-key-ok "$known" 2>/dev/null || { echo "Host key verification failed." >&2; exit 255; }
 case $dest in
+*@full) mkdir -p "\${known%/*}/../back.tar" ;;
 *@bare) PATH=${JSON.stringify(bare)}; export PATH ;;
 esac
 exec sh -c "$*"

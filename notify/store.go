@@ -51,6 +51,10 @@ type Held struct {
 	Msg      *Msg     `json:"msg,omitempty"`
 	Question string   `json:"question,omitempty"`
 	Count    int      `json:"count,omitempty"`
+	// Tries: how many times it did not go when the quiet hours ended, its
+	// channel not there; Next, when it goes again.
+	Tries int   `json:"tries,omitempty"`
+	Next  int64 `json:"next,omitempty"`
 }
 
 // Group is the window of a key to a destination: until it ends, the same

@@ -105,7 +105,7 @@ func config(log *slog.Logger) (*Plugin, error) {
 	return &Plugin{
 		conv:    &Converter{PNGLevel: level, WebPZ: z, MaxPixels: int64(maxPixels), Timeout: time.Duration(secs) * time.Second},
 		token:   os.Getenv("GOSIDIAN_PLUGIN_TOKEN"),
-		workers: workers, maxBytes: int64(maxMiB) << 20, maxCallBytes: int64(callMiB) << 20, maxFiles: maxFiles,
+		workers: workers, slots: make(chan struct{}, workers), maxBytes: int64(maxMiB) << 20, maxCallBytes: int64(callMiB) << 20, maxFiles: maxFiles,
 		client: &http.Client{Timeout: 5 * time.Minute},
 		log:    log,
 	}, nil

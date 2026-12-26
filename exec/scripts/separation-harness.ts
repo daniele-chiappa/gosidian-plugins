@@ -67,6 +67,9 @@ const leak = await call({
     "touch /app/x 2>/dev/null && echo APP-WRITABLE || echo app-read-only",
     "cat in/dati.txt | wc -l | sed 's/^ */in-lines=/'",
     "echo hi > out/ok.txt",
+    "mkdir -m 700 out/mine && echo own > out/mine/own.txt && chmod 600 out/mine/own.txt",
+    "mkdir closed && echo x > closed/f && chmod 500 closed",
+    "echo left > /tmp/left-by-a-step; mkdir -m 700 /dev/shm/left-by-a-step",
     "ln -s /etc/passwd out/link.txt",
     "nohup sleep 300 >/dev/null 2>&1 &",
     "setsid sleep 301 >/dev/null 2>&1 </dev/null &",
@@ -77,7 +80,7 @@ const leak = await call({
 expect("separation", leak, ["environ-denied", "token-in-env=none", "key-denied", "cache-key-denied", "cache-unlisted", "steps-unlisted", "in-read-only", "in-stays", "script-read-only", "app-read-only", "in-lines=2", "done"], /READABLE|TOKEN-FOUND|LISTED|WRITABLE|MOVED/);
 if (!/^uid=1010[1-8]$/.test(lines(leak)[0])) fail.push(`the step did not run as a slot's user: ${lines(leak)[0]}`);
 const back = (leak.content ?? []).filter((x: any) => x.type === "resource").map((x: any) => decodeURIComponent(new URL(x.resource.uri).pathname));
-if (back.join() !== "/ok.txt") fail.push(`the files given back: ${back.join()}`);
+if (back.sort().join() !== "/mine-own.txt,/ok.txt") fail.push(`the files given back: ${back.join()}`);
 if (JSON.stringify(leak.structuredContent?.skipped) !== JSON.stringify([{ name: "link.txt", error: "not a regular file" }])) fail.push(`skipped: ${JSON.stringify(leak.structuredContent?.skipped)}`);
 
 // 2. Two slots at once: the second finds the first's folder by its
