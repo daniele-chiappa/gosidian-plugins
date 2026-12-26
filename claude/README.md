@@ -193,7 +193,7 @@ a session is kept and resumed.
 ```yaml
 services:
   claude:
-    image: ghcr.io/daniele-chiappa/gosidian-claude:0.6.1
+    image: ghcr.io/daniele-chiappa/gosidian-claude:0.7.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${CLAUDE_PLUGIN_TOKEN:?}
@@ -402,7 +402,7 @@ which the node `pr` then merges or closes.
 | Field | Default | |
 |---|---|---|
 | `name` | required | how a node picks it: lower-case letters, digits and `-` |
-| `url` | required | `git@host:owner/app.git` or `ssh://…` (SSH), `https://…`, or a path on the plugin's disk |
+| `url` | required | `git@host:owner/app.git` or `ssh://…` (SSH), `https://…` without credentials, or a path on the plugin's disk |
 | `key_file` | | the deploy key, for SSH (required there): a file only root reads, which the agent never does |
 | `known_hosts`, `known_hosts_file` | | the host keys SSH accepts, checked out of band (required for SSH); one or the other |
 | `base` | `main` | the branch a step starts from, unless the node names another |
@@ -412,6 +412,13 @@ which the node `pr` then merges or closes.
 | `depth` | 0 | the commits a clone fetches; 0 is the whole history |
 | `max_files`, `max_bytes` | 500, 20 MiB | a step that changed more commits nothing, and fails |
 | `pr` | | pull requests on Gitea: `kind: gitea`, `api` (up to `/api/v1`), `repo` (`owner/name`), `token_file` (the plugin's token, which only root reads) |
+
+A `url` with a password or a token in it (`https://user:password@…`, a user
+name alone in an `https://` one, `ssh://git:password@…`) is refused: git
+would write it where the agent reads it. The plugin says so at its start,
+without repeating it, and a step on that repository fails before anything
+runs; the other steps run. A repository that needs credentials goes over
+SSH, with `key_file` and `known_hosts`.
 
 The manifest's `permissions.network` gains the repositories' hosts and
 their pull requests' APIs. A deploy key should open its own repository
@@ -727,7 +734,7 @@ unless the pipeline says it, for example with the `notify` plugin:
 | Setting | Default | |
 |---|---|---|
 | `max_age` | 300 | seconds: older values are read again |
-| `steps` | 20 | how many of the last steps to give (at most 1000) |
+| `steps` | 20 | how many of the project's last steps to give (at most 1000) |
 | `since` | | only the steps that ended after this time (RFC 3339) |
 
 Output, the same block as a step's `subscription`:
@@ -739,14 +746,17 @@ Anthropic endpoint): `applicable: false`. And:
 
 - `min_left_percent`: the preset's share of the session and of the week
   the steps leave free;
-- `steps`: the last steps, newest first, each `at` (when it ended),
+- `steps`: the last steps of the project that calls (the pipeline's, or
+  the one an agent calls the tool for), newest first, never another
+  project's; each `at` (when it ended),
   `seconds`, `project` and `run` (gosidian's), `model` (its id),
   `endpoint`, `effort`,
   `subtype`, `turns`, `tokens` (and `input`, `output`, `cache_read`,
   `cache_write`), `cost`, `claude_code`, `repo` (`name`, `branch`,
   `commit`); a step that failed has `error` and the model (and the
   repository) it asked for. The plugin keeps the last
-  `CLAUDE_KEEP_STEPS` in its volume (`steps.json`), across restarts.
+  `CLAUDE_KEEP_STEPS` in its volume (`steps.json`), those of every
+  project together, across restarts.
 
 A dashboard is a pipeline that reads `usage` each hour (`every: "hour
 :05"`, after gosidian 2.93) and writes a note.
@@ -806,7 +816,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 | `CLAUDE_VERSIONS_DIR` | `/var/lib/gosidian-claude` | the versions of Claude Code (a volume) |
 | `CLAUDE_KEEP_VERSIONS` | 3 | versions kept installed |
 | `CLAUDE_RETRY_MAX_MINUTES` | 60 | the longest wait before an update that failed is tried again (at least 1, at most 34560) |
-| `CLAUDE_KEEP_STEPS` | 200 | the last steps `usage` can give, kept in the volume |
+| `CLAUDE_KEEP_STEPS` | 200 | the last steps kept in the volume for `usage`, those of every project together |
 | `CLAUDE_NPM_REGISTRY` | `https://registry.npmjs.org` | where Claude Code comes from |
 | `CLAUDE_WORKERS` | 1 | steps at once (at most 8 as root, a user each), the `max_concurrent` of `run` in the manifest: gosidian queues the others. Another number is another manifest, to accept again |
 | `CLAUDE_RUNS_DIR` | `/tmp/gosidian-claude` | the steps' folders |
@@ -823,7 +833,7 @@ refused until the next works ([when an update fails](#when-an-update-fails)).
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.6.1 --build-context kit=agent-kit -t gosidian-claude:0.6.1 claude/
+docker build --build-arg VERSION=0.7.0 --build-context kit=agent-kit -t gosidian-claude:0.7.0 claude/
 claude/scripts/test.sh               # types and tests, in the image's Node
 claude/scripts/separation-test.sh    # the image as in production: users, secrets, links, leftovers
 TOKEN_FILE=… claude/scripts/smoke-test.sh   # the real Claude Code and API: install, probe, run, version, usage

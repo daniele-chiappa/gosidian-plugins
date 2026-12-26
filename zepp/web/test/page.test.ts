@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BRIDGE, createBridge } from '../src/bridge';
 import { shape } from '../src/chart';
 import { words } from '../src/i18n';
-import { average, dayLabel, latest, series, settings, signed, value, type Day } from '../src/model';
+import { average, dayLabel, duration, latest, series, settings, signed, value, type Day } from '../src/model';
 
 const ORIGIN = 'https://vault.example.com';
 
@@ -107,6 +107,8 @@ describe('the model', () => {
     expect(value('sleepMinutes', 45, 'en')).toBe('45 min');
     expect(value('restingHr', 51, 'it')).toBe('51 bpm');
     expect(value('steps', 12345, 'it')).toBe('12.345');
+    expect(duration(2700)).toBe('45 min');
+    expect(duration(0)).toBe('');
     expect(signed(3, 'it')).toBe('+3');
     expect(signed(-2.4, 'en')).toBe('−2');
   });

@@ -55,7 +55,7 @@ func run(port string, log *slog.Logger) error {
 		_ = srv.Shutdown(sctx)
 	}()
 	log.Info("gosidian-chat", "version", version, "name", set.Name, "port", port, "public_url", set.PublicURL,
-		"wait", set.Wait, "per_minute", set.PerMinute, "per_session", set.PerSession, "ip_per_minute", set.IPPerMinute)
+		"wait", set.Wait, "per_minute", set.PerMinute, "per_session", set.PerSession, "ip_per_minute", set.IPPerMinute, "trusted_proxies", set.TrustedProxies)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

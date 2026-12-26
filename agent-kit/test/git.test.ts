@@ -8,8 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
-import { parseRepos, hostsOf, isSSH } from "../repos.ts";
+import { parseRepos, hasCredentials, hostsOf, isSSH, logRefusals } from "../repos.ts";
 import { Workspace, RepoError, redact } from "../git.ts";
+import { pullRequest } from "../pulls.ts";
 import { toolsFor } from "../contract.ts";
 import { knownHostsFile, sshOptions, sshCommand } from "../ssh.ts";
 
@@ -58,6 +59,72 @@ test("parseRepos: defaults, SSH needs a key and pinned host keys", () => {
   const ssh = repoOf("git@git.example.com:team/app.git", { key_file: "/k", known_hosts: "git.example.com ssh-ed25519 AAAA", pr: { kind: "gitea", api: "https://git.example.com/api/v1/", repo: "team/app", token_file: "/t" } });
   assert.deepEqual(hostsOf([ssh]), ["git.example.com"]);
   assert.equal(ssh.pr?.api, "https://git.example.com/api/v1");
+});
+
+test("hasCredentials: a password anywhere, a user name alone over HTTP only", () => {
+  for (const url of [
+    "https://bot:s3cret@git.example.com/team/app.git",
+    "https://s3cret@git.example.com/team/app.git",
+    "HTTPS://s3cret@git.example.com/team/app.git",
+    "http://s3cret:x-oauth-basic@git.example.com:3000/team/app.git",
+    "https://:s3cret@git.example.com/team/app.git",
+    "https://bot:s3@cret@git.example.com/team/app.git",
+    "https://bot:s3/cret@git.example.com/team/app.git",
+    "https://bot:s3#cret@git.example.com/team/app.git",
+    "https::https://bot:s3cret@git.example.com/team/app.git",
+    "ssh://git:s3cret@git.example.com:2222/team/app.git",
+    "git:s3cret@git.example.com:team/app.git",
+    "git:s3/cret@git.example.com:team/app.git",
+  ]) assert.equal(hasCredentials(url), true, url);
+  for (const url of [
+    "git@git.example.com:team/app.git",
+    "git@git.example.com:team/app@v1.git",
+    "ssh://git@git.example.com/team/app.git",
+    "ssh://git@git.example.com:2222/team/app.git",
+    "ssh://git:@git.example.com/team/app.git",
+    "https://git.example.com/team/app.git",
+    "https://git.example.com:8443/team/app@v1.git",
+    "https://[2001:db8::7]:8443/team/app@v1.git",
+    "git.example.com:team/app@v1.git",
+    "file:///srv/team/app@v1.git",
+    "/srv/a:b@c:d/app.git",
+    "./app.git",
+  ]) assert.equal(hasCredentials(url), false, url);
+});
+
+test("a repository whose address holds credentials: refused before git runs, the credentials in no message", async () => {
+  // A git that would leave a mark, were it run.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kit-nogit-"));
+  const mark = path.join(dir, "ran");
+  fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh\ntouch ${mark}\nexit 1\n`, { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${dir}:${PATH}`;
+  const said = (why: RegExp) => (e: Error) => {
+    assert.ok(e instanceof RepoError);
+    assert.match(e.message, why);
+    assert.doesNotMatch(e.message, /s3cret|git\.example\.com/);
+    return true;
+  };
+  const api = { kind: "gitea", api: "https://s3cret@git.example.com/api/v1", repo: "team/app", token_file: "/t" };
+  try {
+    for (const url of ["https://bot:s3cret@git.example.com/team/app.git", "https://s3cret@git.example.com/team/app.git"]) {
+      const why = /^repository app is refused: .*key_file.*known_hosts/;
+      await assert.rejects(Workspace.open(repoOf(url), { name: "app" }, { ...step(), defaultBranch: "agent/x" }), said(why));
+      await assert.rejects(Workspace.checkout(repoOf(url), undefined, step()), said(why));
+    }
+    const pulls = repoOf("/srv/app.git", { pr: api });
+    await assert.rejects(Workspace.open(pulls, { name: "app", pr: true }, { ...step(), defaultBranch: "agent/x" }), said(/pr\.api .*pr\.token_file/));
+    await assert.rejects(pullRequest([pulls], { repo: "app", number: 1, action: "close" }), said(/pr\.api .*pr\.token_file/));
+    assert.equal(fs.existsSync(mark), false, "git ran");
+  } finally {
+    process.env.PATH = PATH;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.throws(() => repoOf("https://bot:s3 cret@git.example.com/a.git"), (e: Error) => /not a repository's URL/.test(e.message) && !/s3 cret/.test(e.message));
+  const lines: string[] = [];
+  logRefusals([repoOf("https://bot:s3cret@git.example.com/a.git", { pr: api }), repoOf("/srv/app.git")], (m, f) => lines.push(JSON.stringify({ m, ...f })));
+  assert.equal(lines.length, 2);
+  assert.doesNotMatch(lines.join(), /s3cret/);
 });
 
 test("redact: no credentials of a URL in an error", () => {

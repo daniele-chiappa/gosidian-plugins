@@ -14,12 +14,14 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { META } from "./kit/contract.ts";
+import { logRefusals } from "./kit/repos.ts";
 import { hostsOfPreset, loadPreset, nodeSchema, outputSchema, type Preset } from "./preset.ts";
 import { CONTRACT, runStep, StepError, VERSION, type Env } from "./run.ts";
 
 export { VERSION };
 
 const MAX_REQUEST = 16 << 20;
+const WORKERS = 2;
 const MAX_WORKERS = 8;
 
 export function log(msg: string, fields: Record<string, unknown> = {}): void {
@@ -34,7 +36,10 @@ function int(name: string, def: number): number {
   return n;
 }
 
-export function manifest(p: Preset): Record<string, unknown> {
+// manifest is the plugin's manifest. Its run bears as many calls at once as
+// the workers (EXEC_WORKERS): gosidian queues the others, where their time
+// does not run.
+export function manifest(p: Preset, workers = WORKERS): Record<string, unknown> {
   const hosts = p.hosts.map((h) => h.name);
   return {
     name: p.name,
@@ -49,6 +54,7 @@ export function manifest(p: Preset): Record<string, unknown> {
         description: `Runs a script or a command in the plugin's sandbox${hosts.length ? ` or on a host of its preset (${hosts.join(", ")})` : ""}, on the files it names${p.repos.length ? " and a repository of its preset at a ref" : ""}: it gives back the exit code, the end of the output and the files written in out/`,
         files: ["files"],
         file_refs: true,
+        max_concurrent: workers,
         input_schema: nodeSchema(p),
         output_schema: outputSchema,
       },
@@ -108,8 +114,9 @@ export interface App {
 export async function start(opts: { env: Env; token: string; port: number; workers: number }): Promise<App> {
   const { env } = opts;
   const preset = env.preset;
+  logRefusals(preset.repos, env.log);
   const slots = new Slots(opts.workers);
-  const man = manifest(preset);
+  const man = manifest(preset, opts.workers);
   const toolSchema: any = nodeSchema(preset);
   toolSchema.properties.files = {};
 
@@ -230,7 +237,7 @@ async function main(): Promise<void> {
     }
   }
   if (!root) log("not root: the steps run as the server's user, and could read the hosts' keys and the server's environment", {});
-  const workers = Math.max(1, int("EXEC_WORKERS", 2));
+  const workers = Math.max(1, int("EXEC_WORKERS", WORKERS));
   // The image has a user and a group per slot: 10101 to 10108, apart from
   // the agent plugins' 10001 up, since ulimit -u counts by user ID across
   // the host.

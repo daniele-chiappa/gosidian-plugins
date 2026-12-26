@@ -108,7 +108,7 @@ plugin keeps what matters out of reach:
 ```yaml
 services:
   pi-openrouter:
-    image: ghcr.io/daniele-chiappa/gosidian-pi:0.4.10
+    image: ghcr.io/daniele-chiappa/gosidian-pi:0.5.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${PI_OPENROUTER_TOKEN:?}
@@ -183,7 +183,12 @@ mcp: [read]                      # gosidian's MCP a step may ask for: read, writ
 needs its deploy key and the host keys it accepts (`known_hosts`, or
 `known_hosts_file`); the key file belongs to root (uid 0) with mode 600,
 since the server, root without `CAP_DAC_OVERRIDE`, reads it as its owner.
-The plugin holds no credentials for HTTPS. `depth` limits the commits a
+The plugin holds no credentials for HTTPS: a `url` with a password or a
+token in it (`https://user:password@…`, a user name alone in an `https://`
+one, `ssh://git:password@…`) is refused, since git would write it where the
+agent reads it. The plugin says so at its start, without repeating it, and
+a step on that repository fails before anything runs; the other steps run.
+`depth` limits the commits a
 clone fetches (0, the default, is the whole history). Without `repos` the
 node has no `repo`; without `mcp` its `mcp` is `none` only.
 
@@ -241,7 +246,11 @@ new one; none when nothing changed; with `resume`, when the branch was
 there, the branch's since `base`), `insertions`, `deletions`, `pushed`,
 `resumed`, `pr_url` (and a `note`), with `mcp` its `level` and `url`, `skipped`, and
 from gosidian `files`. `usage.total_tokens` counts in the run's
-`max_llm_tokens`. `usage.cost` is deprecated: `cost`.
+`max_llm_tokens`. `usage.cost` is deprecated: `cost`. The tokens of an
+answer cut short (a limit of the step, a call canceled, a connection lost)
+are not counted when the provider tells them only at the end of the answer,
+as the OpenAI-compatible endpoints usually do: the provider may still bill
+them.
 
 The node's `timeout` (5 minutes by default) must cover `max_seconds`, and
 with `repo` the clone and the push:
@@ -321,7 +330,7 @@ delete leaves the merge or the close as it is, and `note` says why.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.4.10 --build-context kit=agent-kit -t gosidian-pi:0.4.10 pi/
+docker build --build-arg VERSION=0.5.0 --build-context kit=agent-kit -t gosidian-pi:0.5.0 pi/
 pi/scripts/test.sh                # types and tests in the image's Node, with git
 pi/scripts/separation-test.sh     # the image as in production: users, secrets, links, leftovers, a repository, gosidian's MCP
 ```

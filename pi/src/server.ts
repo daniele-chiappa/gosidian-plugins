@@ -17,6 +17,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CONTRACT, META } from "./kit/contract.ts";
 import { RepoError } from "./kit/git.ts";
+import { logRefusals } from "./kit/repos.ts";
 import { prDescription, prOutput, prSchema, pullRequest, type PRRequest } from "./kit/pulls.ts";
 import { hostsOfPreset, loadPreset, nodeSchema, outputSchema, type Preset } from "./preset.ts";
 import { LLMProxy } from "./proxy.ts";
@@ -118,6 +119,7 @@ export interface App {
 
 export async function start(opts: { preset: Preset; token: string; port: number; env: Omit<Env, "preset" | "proxy">; workers: number; key?: string }): Promise<App> {
   const { preset } = opts;
+  logRefusals(preset.repos, opts.env.log);
   const proxy = new LLMProxy({
     baseUrl: preset.endpoint.base_url,
     key: opts.key,

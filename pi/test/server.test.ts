@@ -68,6 +68,45 @@ test("gosidian's view: bearer, manifest, run with the tokens left, files as reso
   }
 });
 
+test("a repository whose address holds credentials: the step is refused before pi, and neither the error nor the logs repeat them", async () => {
+  const llm = await mockLLM([{ text: "ok" }]);
+  const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-srv-"));
+  const logs: string[] = [];
+  // The server's own lines go to stderr.
+  const write = process.stderr.write;
+  process.stderr.write = ((s: string) => logs.push(String(s)) > 0) as typeof process.stderr.write;
+  const app = await start({
+    preset: preset(llm.url + "/v1", 'repos:\n  - {name: app, url: "https://bot:s3cret@git.example.com/team/app.git"}\n  - {name: tok, url: "https://s3cret@git.example.com/team/tok.git"}'),
+    token: "",
+    port: 0,
+    workers: 1,
+    env: { piBin: PI_BIN, runsDir, maxFilesBytes: 1 << 20, maxOutFiles: 5, maxOutBytes: 1 << 20, log: (m, f) => void logs.push(JSON.stringify({ m, ...f })) },
+  });
+  try {
+    const client = new Client({ name: "gosidian-test", version: "0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(app.server.address() as any).port}/mcp`)));
+    const man: any = await client.callTool({ name: "gosidian_manifest", arguments: {} });
+    assert.doesNotMatch(JSON.stringify(man), /s3cret/);
+    for (const name of ["app", "tok"]) {
+      const res: any = await client.callTool({ name: "run", arguments: { prompt: "x", repo: { name } } });
+      assert.ok(res.isError);
+      assert.match(res.content[0].text, new RegExp(`^repository ${name} is refused: .*key_file.*known_hosts`));
+      assert.doesNotMatch(JSON.stringify(res), /s3cret/);
+    }
+    assert.ok(!((await client.callTool({ name: "run", arguments: { prompt: "x" } })) as any).isError, "a step without it runs");
+    await client.close();
+    assert.equal(llm.requests.length, 1, "pi ran for that step alone");
+    assert.equal(logs.filter((l) => l.includes("repository refused")).length, 2, "told at the start");
+    assert.equal(logs.filter((l) => l.includes("step failed")).length, 2);
+    assert.doesNotMatch(logs.join(""), /s3cret/);
+  } finally {
+    process.stderr.write = write;
+    await app.close();
+    await llm.close();
+    fs.rmSync(runsDir, { recursive: true, force: true });
+  }
+});
+
 test("pr: a step's pull request merged with the preset's token, its branch deleted; a refusal of Gitea's, or of the plugin's, fails the node", async () => {
   const gitea = await fakeGitea({ 7: "agent/r-7-0123456789abcdef", 8: "agent/r-7-fedcba9876543210" });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-srv-"));

@@ -701,3 +701,15 @@ test("the steps' file is the server's alone", () => {
   new StepLog({ file }).add({ at: new Date().toISOString(), seconds: 1, project: "demo" });
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
+
+test("the steps of a project: its newest, up to the limit, with the others' between them; without a project, none", () => {
+  const steps = new StepLog({ keep: 6 });
+  const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
+  ["a", "b", "a", "b", undefined, "a"].forEach((project, i) => steps.add({ at: at(i), seconds: i, ...(project ? { project } : {}) }));
+  const of = (...args: Parameters<StepLog["list"]>) => steps.list(...args).map((s) => s.seconds);
+  assert.deepEqual(of("a", 10), [5, 2, 0]);
+  assert.deepEqual(of("a", 2), [5, 2], "the limit counts the project's");
+  assert.deepEqual(of("b", 10), [3, 1]);
+  assert.deepEqual(of("a", 10, at(1)), [5, 2]);
+  for (const none of [undefined, "", "c", "A"]) assert.deepEqual(of(none, 10), [], String(none));
+});

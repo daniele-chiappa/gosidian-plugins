@@ -67,15 +67,17 @@ export class StepLog {
     }
   }
 
-  // list gives the newest steps first: at most limit, those that ended
-  // after since when it is given.
-  list(limit: number, since?: string): Step[] {
+  // list gives a project's steps, the newest first: at most limit, those
+  // that ended after since when it is given. Without a project, none: the
+  // steps of the others are not the caller's to read.
+  list(project: string | undefined, limit: number, since?: string): Step[] {
+    if (!project) return [];
     const after = since ? Date.parse(since) : NaN;
     const out: Step[] = [];
     for (let i = this.steps.length - 1; i >= 0 && out.length < limit; i--) {
       const s = this.steps[i];
       if (!Number.isNaN(after) && !(Date.parse(s.at) > after)) break;
-      out.push(s);
+      if (s.project === project) out.push(s);
     }
     return out;
   }

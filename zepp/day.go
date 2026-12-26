@@ -193,8 +193,11 @@ func (p *Plugin) Day(ctx context.Context, o DayOptions, now time.Time) (map[stri
 	if strings.ContainsAny(heading, "\n\r") || len(heading) > 120 {
 		return nil, errors.New("heading: one line, at most 120 characters")
 	}
-	raw, err := p.read(ctx, "get_training_context", map[string]any{"days": back})
+	raw, err := p.readLibrary(ctx, "get_training_context", map[string]any{"days": back})
 	if err != nil {
+		return nil, err
+	}
+	if err := p.contextWorn(ctx, raw, defaultMinWorn, now); err != nil {
 		return nil, err
 	}
 	b, _ := json.Marshal(raw)

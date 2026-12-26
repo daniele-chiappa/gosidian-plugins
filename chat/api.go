@@ -60,7 +60,7 @@ func (p *Plugin) serveAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := p.now()
-	ip := clientIP(r, p.set.TrustProxy)
+	ip := clientIP(r, p.set.TrustedProxies)
 	caller, err := authorize(b, r, ip, now)
 	if err != nil {
 		writeError(w, http.StatusForbidden, err.Error())

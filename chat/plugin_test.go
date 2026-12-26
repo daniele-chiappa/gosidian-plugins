@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -415,6 +416,7 @@ func TestSettings(t *testing.T) {
 	for _, bad := range [][]string{{}, {"CHAT_PUBLIC_URL", "chat.example.com"}, {"CHAT_PUBLIC_URL", "https://c.example", "CHAT_NAME", "Chat"},
 		{"CHAT_PUBLIC_URL", "https://c.example", "CHAT_WAIT", "60"}, {"CHAT_PUBLIC_URL", "https://c.example", "CHAT_PER_MINUTE", "0"},
 		{"CHAT_PUBLIC_URL", "https://c.example", "CHAT_TRUST_PROXY", "maybe"},
+		{"CHAT_PUBLIC_URL", "https://c.example", "CHAT_TRUST_PROXY", "-1"}, {"CHAT_PUBLIC_URL", "https://c.example", "CHAT_TRUST_PROXY", "1.5"},
 		{"CHAT_PUBLIC_URL", "https://c.example", "CHAT_FRAME_ANCESTORS", "https://a.example; script-src *"},
 		{"CHAT_PUBLIC_URL", "https://c.example", "CHAT_FRAME_ANCESTORS", "https://a.example/path"}} {
 		if _, err := LoadSettings(env(bad...)); err == nil {
@@ -423,12 +425,79 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+func TestTrustedProxies(t *testing.T) {
+	for v, want := range map[string]int{"": 0, "0": 0, "false": 0, "no": 0, "1": 1, "true": 1, "TRUE": 1, "yes": 1, " 2 ": 2, "3": 3} {
+		s, err := LoadSettings(func(k string) string {
+			return map[string]string{"CHAT_PUBLIC_URL": "https://chat.example.com", "CHAT_TRUST_PROXY": v}[k]
+		})
+		if err != nil || s.TrustedProxies != want {
+			t.Errorf("CHAT_TRUST_PROXY=%q: %d proxies, %v; want %d", v, s.TrustedProxies, err, want)
+		}
+	}
+}
+
 func TestClientIP(t *testing.T) {
+	const hop = "192.0.2.1"
+	for _, c := range []struct {
+		name    string
+		proxies int
+		xff     []string
+		want    string
+	}{
+		{"no proxy: no header counts", 0, []string{"203.0.113.7"}, hop},
+		{"one proxy", 1, []string{"203.0.113.7"}, "203.0.113.7"},
+		{"one proxy, a forged address before it", 1, []string{"198.51.100.9, 203.0.113.7"}, "203.0.113.7"},
+		{"two proxies", 2, []string{"203.0.113.7, 192.0.2.2"}, "203.0.113.7"},
+		{"two proxies, forged ones before them", 2, []string{"198.51.100.9, 198.51.100.10,203.0.113.7 , 192.0.2.2"}, "203.0.113.7"},
+		{"several headers are one list", 2, []string{"198.51.100.9", "203.0.113.7", "192.0.2.2"}, "203.0.113.7"},
+		{"a forged header, the proxy's own after it", 1, []string{"198.51.100.9, 198.51.100.10", "203.0.113.7"}, "203.0.113.7"},
+		{"an empty header before the proxy's", 1, []string{"", "203.0.113.7"}, "203.0.113.7"},
+		{"no header", 1, nil, hop},
+		{"fewer addresses than proxies", 2, []string{"203.0.113.7"}, hop},
+		{"no address at the proxy's place", 1, []string{"203.0.113.7, unknown"}, hop},
+		{"an empty place", 1, []string{"203.0.113.7,"}, hop},
+		{"IPv4 with its port", 1, []string{"203.0.113.7:5123"}, "203.0.113.7"},
+		{"IPv6", 1, []string{"198.51.100.9, 2001:db8::7"}, "2001:db8::7"},
+		{"IPv6 written in full", 1, []string{"2001:0DB8:0:0:0:0:0:7"}, "2001:db8::7"},
+		{"IPv6 in brackets", 1, []string{"[2001:db8::7]"}, "2001:db8::7"},
+		{"IPv6 with its port", 1, []string{"198.51.100.9, [2001:db8::7]:5123"}, "2001:db8::7"},
+		{"IPv4 as IPv6", 1, []string{"::ffff:203.0.113.7"}, "203.0.113.7"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = hop + ":1234"
+		for _, v := range c.xff {
+			r.Header.Add("X-Forwarded-For", v)
+		}
+		if got := clientIP(r, c.proxies); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r.RemoteAddr = "10.0.0.1:1234"
-	r.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
-	if clientIP(r, false) != "10.0.0.1" || clientIP(r, true) != "203.0.113.7" {
-		t.Errorf("%s %s", clientIP(r, false), clientIP(r, true))
+	r.RemoteAddr = "[2001:db8::1]:1234"
+	if got := clientIP(r, 0); got != "2001:db8::1" {
+		t.Errorf("the last hop on IPv6: %s", got)
+	}
+}
+
+// A client that writes X-Forwarded-For itself, another address each time,
+// stays one address for the limit.
+func TestLimitPerAddressBehindAProxy(t *testing.T) {
+	p, _, h := newTestPlugin(t, map[string]any{"access": map[string]any{"open": true}})
+	p.set.IPPerMinute, p.set.TrustedProxies = 3, 1
+	ask := func(xff string) int {
+		return do(h, http.MethodPost, "/api/bots/docs/messages", `{"message":"ciao"}`, map[string]string{"X-Forwarded-For": xff}).code
+	}
+	for i := 1; i <= 5; i++ {
+		want := http.StatusOK
+		if i > 3 {
+			want = http.StatusTooManyRequests
+		}
+		if got := ask(fmt.Sprintf("198.51.100.%d, 203.0.113.7", i)); got != want {
+			t.Errorf("message %d: %d, want %d", i, got, want)
+		}
+	}
+	if got := ask("203.0.113.8"); got != http.StatusOK {
+		t.Errorf("another client: %d", got)
 	}
 }
 
@@ -439,12 +508,20 @@ func TestManifest(t *testing.T) {
 		Name  string `json:"name"`
 		Tools []struct {
 			Name, Access string
+			Internal     bool
 		} `json:"tools"`
 	}
 	_ = json.Unmarshal(b, &m)
 	if m.Name != "chat" || len(m.Tools) != 3 || m.Tools[0].Name != "chat_configure" || m.Tools[0].Access != "write" || m.Tools[1].Name != "chat_remove" ||
 		m.Tools[2].Name != "chat_bots" || m.Tools[2].Access != "read" {
 		t.Errorf("%s", b)
+	}
+	// A bot is known by its name, whatever its project: gosidian alone
+	// configures, removes and lists them.
+	for _, tool := range m.Tools {
+		if !tool.Internal {
+			t.Errorf("%s is offered to the agents", tool.Name)
+		}
 	}
 	// gosidian refuses a tool whose input names project: it is in _meta.
 	if strings.Contains(string(b), `"project"`) {

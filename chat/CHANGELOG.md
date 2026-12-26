@@ -4,6 +4,33 @@ The changes of the `chat` plugin, newest first. A tag `chat/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-chat:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.6.0] — 2026-12-26
+
+The manifest changes: accept it again (`gosidian plugin show chat`, then
+`gosidian plugin accept chat <sha>`). Until then gosidian does not call the
+plugin.
+
+### Security
+- **`chat_configure`, `chat_remove` and `chat_bots` are gosidian's alone**
+  (`internal` in the manifest, gosidian 2.148 or later): with the plugin
+  exposed in a project, an agent that could write there could replace or
+  remove the bot of another project, or list them all. gosidian calls them
+  as before. An older gosidian ignores `internal`: do not expose the plugin
+  there, no agent needs it.
+- **The limit per address holds behind a proxy**: with `CHAT_TRUST_PROXY`
+  the plugin took the first address of `X-Forwarded-For`, which the client
+  writes, so a client could pass for another address at each message. Now
+  it counts the proxies from the right.
+
+### Changed
+- **`CHAT_TRUST_PROXY` is the number of proxies** the plugin is behind:
+  `0`, the default, reads no header. The old values hold: `true`, `yes`
+  and `1` are one proxy, `false` and `no` none. **Behind two or more
+  (a CDN and a reverse proxy) write their number**: with `true` the
+  clients would share the limit of the outer proxy's address.
+- An address of `X-Forwarded-For` with a port or in brackets is read
+  (`[2001:db8::7]:5123`), and headers sent more than once are one list.
+
 ## [0.5.9] — 2026-12-18
 
 The image built again with Alpine's security fixes; nothing changes in the

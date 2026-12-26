@@ -116,8 +116,10 @@ export function hoursMinutes(minutes: number): string {
   return h > 0 ? `${h} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
 }
 
+/** duration is a workout's time; empty when it has none. */
 export function duration(seconds: number): string {
   const s = Math.round(seconds);
+  if (s <= 0) return '';
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return h > 0 ? `${h}:${String(m).padStart(2, '0')} h` : `${m} min`;

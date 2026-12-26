@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 )
@@ -140,14 +141,19 @@ func checkToken(b *Bot, tok string, now time.Time) (claims, string, error) {
 	return c, via, nil
 }
 
-// clientIP is the address a request comes from: the last hop's, or the
-// first of X-Forwarded-For behind a proxy the settings trust.
-func clientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
-				return ip.String()
+// clientIP is the address a request comes from: the last hop's, or behind
+// proxies the settings trust the one the outermost of them saw. Each proxy
+// adds at the end of X-Forwarded-For the address it was called from, so
+// that one is counted from the right: what is before it, the client wrote.
+// A header with fewer addresses than proxies, or without one at that place,
+// did not come through them all: the last hop's counts, which nobody forges.
+func clientIP(r *http.Request, proxies int) string {
+	if proxies > 0 {
+		// Several headers are one list, in their order.
+		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		if len(hops) >= proxies {
+			if ip, ok := hopAddr(hops[len(hops)-proxies]); ok {
+				return ip
 			}
 		}
 	}
@@ -156,6 +162,22 @@ func clientIP(r *http.Request, trustProxy bool) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// hopAddr reads an address of X-Forwarded-For, which some proxies write
+// with its port (203.0.113.7:5123, [2001:db8::7]:5123) or in brackets: the
+// same client is the same address whatever its port.
+func hopAddr(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
+	if err != nil {
+		ap, err := netip.ParseAddrPort(s)
+		if err != nil {
+			return "", false
+		}
+		ip = ap.Addr()
+	}
+	return ip.Unmap().WithZone("").String(), true
 }
 
 // cors answers the cross-origin headers of a bot's API: the origin of a

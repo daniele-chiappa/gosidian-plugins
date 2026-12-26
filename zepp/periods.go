@@ -19,10 +19,11 @@ import (
 // the greatest of each value over the days that have one, and the
 // difference from the period before. Steps and stress count only on the
 // days that are over and were worn at least min_worn_hours (a day the
-// watch was off half the time is no day of 2,000 steps); 0 steps is no
-// measure. The values are the training context's, the same as zepp.day's;
-// it reaches 90 days back, so the periods that start earlier are left out
-// (a database of periods keeps the older ones as notes).
+// watch was off half the time is no day of 2,000 steps); 0 steps is a
+// measure only on such a day. The values are the training context's, the
+// same as zepp.day's; it reaches 90 days back, so the periods that start
+// earlier are left out (a database of periods keeps the older ones as
+// notes).
 
 const contextDays = 90
 
@@ -79,7 +80,7 @@ var periodMetrics = []periodMetric{
 	{key: "readiness", field: "readiness", value: func(d *dayRecord) *float64 { return d.row.Readiness }, minMax: true},
 	{key: "restingHr", field: "resting_hr", value: func(d *dayRecord) *float64 { return d.row.RestingHr }, unit: " bpm", minMax: true},
 	{key: "sleepHrv", field: "hrv", value: func(d *dayRecord) *float64 { return d.row.SleepHrv }, unit: " ms", minMax: true},
-	{key: "steps", field: "steps", value: func(d *dayRecord) *float64 { return d.steps() }, activity: true},
+	{key: "steps", field: "steps", value: func(d *dayRecord) *float64 { return d.row.Steps }, activity: true},
 	{key: "stress", field: "stress", value: func(d *dayRecord) *float64 { return d.row.Stress }, activity: true},
 }
 
@@ -328,7 +329,7 @@ func (p *Plugin) Periods(ctx context.Context, o PeriodOptions, now time.Time) (m
 	}
 	minWorn := o.MinWornHours
 	if minWorn == 0 {
-		minWorn = 12
+		minWorn = defaultMinWorn
 	}
 	if minWorn < 1 || minWorn > 24 {
 		return nil, errors.New("min_worn_hours: 1 to 24")
@@ -356,7 +357,7 @@ func (p *Plugin) Periods(ctx context.Context, o PeriodOptions, now time.Time) (m
 		starts = append([]time.Time{prev}, starts...)
 	}
 
-	data, err := p.loadDays(ctx, starts[0], today)
+	data, err := p.loadDays(ctx, starts[0], today, minWorn)
 	if err != nil {
 		return nil, err
 	}
@@ -484,13 +485,18 @@ func (w dayWords) workoutsText(wks []ctxWorkout) string {
 			c += fmt.Sprintf(" ×%d", kinds[t].n)
 		}
 		counts = append(counts, c)
-		per = append(per, t+" "+hm(kinds[t].minutes))
+		if kinds[t].minutes > 0 {
+			per = append(per, t+" "+hm(kinds[t].minutes))
+		}
 	}
-	s := fmt.Sprintf("%d (%s), %s", len(wks), strings.Join(counts, ", "), hm(minutes))
+	s := fmt.Sprintf("%d (%s)", len(wks), strings.Join(counts, ", "))
+	if minutes > 0 {
+		s += ", " + hm(minutes)
+	}
 	if km > 0 {
 		s += ", " + w.num(km, 1) + " km"
 	}
-	if len(kinds) > 1 {
+	if len(kinds) > 1 && len(per) > 0 {
 		s += "; " + strings.Join(per, ", ")
 	}
 	return s
@@ -533,7 +539,9 @@ func (pd *period) render(w dayWords, pw periodWords, prev *period, minWorn float
 		for _, wk := range pd.workouts {
 			minutes += workoutMinutes(wk)
 		}
-		fm["workout_min"] = math.Round(minutes)
+		if minutes > 0 {
+			fm["workout_min"] = math.Round(minutes)
+		}
 	}
 
 	var md strings.Builder
@@ -681,7 +689,9 @@ func (pd *period) renderDay(w dayWords, pw periodWords, data *dayData, minWorn f
 		for _, wk := range r.workouts {
 			minutes += workoutMinutes(wk)
 		}
-		fm["workout_min"] = math.Round(minutes)
+		if minutes > 0 {
+			fm["workout_min"] = math.Round(minutes)
+		}
 	}
 
 	var md strings.Builder
@@ -739,7 +749,7 @@ func (pd *period) renderDay(w dayWords, pw periodWords, data *dayData, minWorn f
 	}
 	// The day's activity.
 	var act []string
-	if s := r.steps(); s != nil {
+	if s := row.Steps; s != nil {
 		if r.complete {
 			act = append(act, fmt.Sprintf(pw.steps, w.num(*s, 0)))
 		} else {

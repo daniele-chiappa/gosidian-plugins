@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accept, discard, edit, editing, undo } from '../src/bridge';
-import { blockLines, delegateOp, listOf, nameProblem, newName, problemsOf, readDraft, setOp } from '../src/draft';
+import { blockLines, delegateOp, giverOf, listOf, nameProblem, newName, problemsOf, readDraft, setOp } from '../src/draft';
 import type { RoleLive } from '../src/model';
 import { normalizeView } from '../src/model';
 
@@ -99,6 +99,34 @@ describe('the changes of a role', () => {
     expect(setOp(has, { ...live('rev'), fields: [f] }, f, [])).toEqual({ op: 'set', role: 'rev', field: f, value: null });
     // Its profile's: the block says none.
     expect(setOp(has, live('rev'), f, [], true)).toEqual({ op: 'set', role: 'rev', field: f, value: [] });
+  });
+
+  it.each(['guide', 'model', 'effort', 'run'] as const)('gives the %s back when it is emptied and a profile has one', (f) => {
+    const palette = (fields: Record<string, unknown>) =>
+      readDraft({ editing: true, palette: { profiles: [{ path: 'esempio/profiles/reviewer.md', name: 'reviewer', title: 'Chi rivede', fields }] } })!.palette;
+    const has = { ...role('rev'), [f]: 'x' };
+    expect(giverOf(palette({ [f]: 'x' }), has, f)).toBe('Chi rivede');
+    // The profile's: no change to send. The role's own over it: the field
+    // leaves the block, and the profile's comes back.
+    expect(setOp(has, live('rev'), f, '')).toBeNull();
+    expect(setOp(has, { ...live('rev'), fields: ['profile', f] }, f, '')).toEqual({ op: 'set', role: 'rev', field: f, value: null });
+    // No profile, one without the field, one that says none: emptied is empty.
+    expect(giverOf(palette({ [f]: 'x' }), role('dev'), f)).toBeNull();
+    expect(giverOf(palette({ access: 'read' }), has, f)).toBeNull();
+    expect(giverOf(palette({ [f]: '' }), has, f)).toBeNull();
+  });
+
+  it.each([['access', 'read', ''], ['tools', ['vec-pg'], null], ['tools', [], null]] as const)('gives the %s %j back when the default is chosen and a profile has one', (f, given, none) => {
+    const palette = (fields: Record<string, unknown>) =>
+      readDraft({ editing: true, palette: { profiles: [{ path: 'esempio/profiles/reviewer.md', name: 'reviewer', title: 'Chi rivede', fields }] } })!.palette;
+    const has = { ...role('rev'), [f]: given };
+    expect(giverOf(palette({ [f]: given }), has, f)).toBe('Chi rivede');
+    expect(setOp(has, { ...live('rev'), fields: ['profile'] }, f, none)).toBeNull();
+    expect(setOp(has, { ...live('rev'), fields: ['profile', f] }, f, none)).toEqual({ op: 'set', role: 'rev', field: f, value: null });
+    // No profile, or one that leaves the field to the default itself.
+    expect(giverOf(palette({ [f]: given }), role('dev'), f)).toBeNull();
+    expect(giverOf(palette({ [f]: none }), has, f)).toBeNull();
+    expect(giverOf(palette({ [f]: null }), has, f)).toBeNull();
   });
 
   it('delegates once, never to itself', () => {

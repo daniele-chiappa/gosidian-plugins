@@ -220,7 +220,12 @@ hosts:
   it, not the plugin.
 - **`repos`**: the repositories a step may check out ([agent-kit](../agent-kit)):
   a deploy key (read-only is enough) and pinned host keys over SSH, the
-  base branch. The server clones; the step never reads the key.
+  base branch. The server clones; the step never reads the key. A `url`
+  with a password or a token in it (`https://user:password@…`, a user name
+  alone in an `https://` one, `ssh://git:password@…`) is refused, since git
+  would write it where the step reads it: the plugin says so at its start,
+  without repeating it, and a step on that repository fails before anything
+  runs. A repository that needs credentials goes over SSH.
 - **`hosts`**: the hosts a step may run on. The key file belongs to root
   (uid 0) with mode 600; a port other than 22 names the host as
   `[host]:port` in `known_hosts`.
@@ -280,7 +285,7 @@ Open to the registries (a gate that runs `npm ci`, `go mod download`,
 ```yaml
 services:
   exec:
-    image: ghcr.io/daniele-chiappa/gosidian-exec:0.1.13
+    image: ghcr.io/daniele-chiappa/gosidian-exec:0.2.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${EXEC_TOKEN:?}
@@ -323,7 +328,7 @@ server's environment.
 |---|---|---|
 | `GOSIDIAN_PLUGIN_TOKEN` | empty | the bearer token gosidian sends; empty: none |
 | `EXEC_PRESET` | `/etc/gosidian-exec/preset.yaml` | the preset |
-| `EXEC_WORKERS` | 2 | steps at once, at most 8 (a user each); the others wait |
+| `EXEC_WORKERS` | 2 | steps at once, at most 8 (a user each), the `max_concurrent` of the node `run` in the manifest: gosidian queues the others. Another number is another manifest, to accept again |
 | `EXEC_RUNS_DIR` | `/tmp/gosidian-exec` | the steps' folders: a file system that may execute |
 | `EXEC_MAX_FILES_BYTES` | 256 MiB | the files of one step together |
 | `EXEC_MAX_OUT_FILES`, `EXEC_MAX_OUT_BYTES` | 50, 50 MiB | the files given back |
@@ -335,7 +340,7 @@ server's environment.
 ## Building and testing
 
 ```bash
-docker build --build-arg VERSION=0.1.13 --build-context kit=agent-kit -t gosidian-exec:0.1.13 exec/
+docker build --build-arg VERSION=0.2.0 --build-context kit=agent-kit -t gosidian-exec:0.2.0 exec/
 exec/scripts/test.sh              # types and tests in the image's Node, as a user of their own
 exec/scripts/separation-test.sh   # the image as in production: users, secrets, limits, toolchains, a repository, a host over SSH
 ```

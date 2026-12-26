@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -29,6 +30,8 @@ type Plugin struct {
 	child *Child
 	lib   *Library
 	tools []Tool
+	// wearMu guards the file of the minutes worn.
+	wearMu sync.Mutex
 	// upstream is the version of ZeppBridge the image holds, as its MCP
 	// says it.
 	upstream string
@@ -201,8 +204,22 @@ func (p *Plugin) check(req mcp.CallToolRequest) (string, error) {
 	return project, nil
 }
 
-// read calls one of the plugin's reads of the library.
+// read calls one of the plugin's reads of the library, for an agent, a
+// pipeline or the app: a missing value is null, never 0.
 func (p *Plugin) read(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	out, err := p.readLibrary(ctx, name, args)
+	if err == nil && name == "get_training_context" {
+		err = p.contextWorn(ctx, out, defaultMinWorn, time.Now())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// readLibrary calls one of ZeppBridge's reads. A training context's zeros
+// are still to be told apart by how long the watch was worn (contextWorn).
+func (p *Plugin) readLibrary(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
 	known := false
 	for _, t := range p.tools {
 		if t.Name == name {

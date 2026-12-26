@@ -35,7 +35,7 @@ names.
 ```yaml
 services:
   gosidian-office:
-    image: ghcr.io/daniele-chiappa/gosidian-office:0.2.1
+    image: ghcr.io/daniele-chiappa/gosidian-office:0.2.2
     restart: unless-stopped
     read_only: true
     mem_limit: 64m
@@ -161,9 +161,15 @@ Every answer has `X-Content-Type-Options: nosniff` and
   project, none, these), its skills, its sub-agents (the project's agent
   notes, ticked, with the same words below each) and guide, each value its profile
   gives said as such, with **Use the profile's** for one the role
-  overrides; **Take the role away** after a second press. Each change is
-  one op over the bridge; the window answers with the team as the draft
-  makes it, and the page draws that. The problems that keep the draft from
+  overrides. The form cannot take away a text the profile gives: a guide,
+  model, effort or executor its profile gives, emptied, comes back, and
+  the form says beside it that the value is in the profile, to change
+  there or to write another over; a screen reader hears it. So do the
+  executor's default access and every plugin of the project, chosen over
+  an access or tools the profile gives. **Take the
+  role away** after a second press. Each change is one op over the bridge;
+  the window answers with the team as the draft makes it, and the page
+  draws that. The problems that keep the draft from
   being saved stand above the map, each on its role or room and its line,
   and mark the role's button. A form is built again only when what it
   shows changed, keeping what is typed and not sent. The frame's sandbox

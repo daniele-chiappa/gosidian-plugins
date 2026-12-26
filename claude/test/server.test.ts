@@ -75,11 +75,11 @@ test("gosidian's view: bearer, manifest, run, version, update, usage", async () 
     assert.equal(decodeURIComponent(new URL(resource.resource.uri).pathname), "/fig 1.md");
     assert.equal(Buffer.from(resource.resource.blob, "base64").toString(), "x");
 
-    const bad: any = await client.callTool({ name: "run", arguments: { prompt: "x", model: "opus" } });
+    const bad: any = await client.callTool({ name: "run", arguments: { prompt: "x", model: "opus" }, _meta: { "gosidian/project": "rag" } });
     assert.ok(bad.isError);
     assert.match(bad.content[0].text, /allowed values/);
     await new Promise((ok) => setTimeout(ok, 5)); // the steps differ by their time
-    const none: any = await client.callTool({ name: "run", arguments: { prompt: "x" }, _meta: { "gosidian/llm_tokens_left": 0 } });
+    const none: any = await client.callTool({ name: "run", arguments: { prompt: "x" }, _meta: { "gosidian/llm_tokens_left": 0, "gosidian/project": "rag" } });
     assert.match(none.content[0].text, /no language-model tokens left/);
 
     registry.tags.latest = "2.0.0";
@@ -104,7 +104,8 @@ test("gosidian's view: bearer, manifest, run, version, update, usage", async () 
     const badUpdate: any = await client.callTool({ name: "update", arguments: { version: "newest" } });
     assert.ok(badUpdate.isError);
 
-    const usage: any = (await client.callTool({ name: "usage", arguments: { max_age: 0 } })).structuredContent;
+    const _meta = { "gosidian/project": "rag" };
+    const usage: any = (await client.callTool({ name: "usage", arguments: { max_age: 0 }, _meta })).structuredContent;
     assert.equal(usage.applicable, true);
     assert.equal(usage.source, "headers");
     assert.equal(usage.session.left_percent, 75);
@@ -122,10 +123,20 @@ test("gosidian's view: bearer, manifest, run, version, update, usage", async () 
     assert.equal(usage.steps[2].run, "r-1");
     assert.equal(usage.steps[2].claude_code, "1.0.0");
     assert.equal(usage.steps[2].endpoint, "anthropic");
-    const one: any = (await client.callTool({ name: "usage", arguments: { steps: 1 } })).structuredContent;
+    const one: any = (await client.callTool({ name: "usage", arguments: { steps: 1 }, _meta })).structuredContent;
     assert.equal(one.steps.length, 1);
-    const since: any = (await client.callTool({ name: "usage", arguments: { since: usage.steps[1].at } })).structuredContent;
+    const since: any = (await client.callTool({ name: "usage", arguments: { since: usage.steps[1].at }, _meta })).structuredContent;
     assert.equal(since.steps.length, 1, "only those after since");
+    // Another project's steps are not the caller's, nor any without a
+    // project; what the caller writes names none.
+    for (const m of [{ "gosidian/project": "other" }, {}, undefined]) {
+      const u: any = (await client.callTool({ name: "usage", arguments: {}, ...(m ? { _meta: m } : {}) })).structuredContent;
+      assert.deepEqual(u.steps, [], JSON.stringify(m));
+      assert.equal(u.week.used_percent, 50, "the subscription is everyone's");
+    }
+    const asked: any = await client.callTool({ name: "usage", arguments: { project: "rag" }, _meta: { "gosidian/project": "other" } });
+    assert.ok(asked.isError);
+    assert.doesNotMatch(JSON.stringify(asked), /claude-sonnet|r-1/);
     assert.ok((await client.callTool({ name: "usage", arguments: { since: "ieri" } })).isError);
     assert.equal(JSON.parse(fs.readFileSync(path.join(versionsDir, "steps.json"), "utf8")).length, 3, "kept in the volume");
     await client.close();
@@ -227,13 +238,13 @@ tools: {allowed: [Read, Grep, Glob, Write]}
     assert.match(ver.probe_skipped, /no Anthropic endpoint/);
     assert.deepEqual(ver.models, []);
     assert.equal(local.requests.length, 0, "no probe, no list of models");
-    const run: any = (await client.callTool({ name: "run", arguments: { prompt: fake({}) } })).structuredContent;
+    const run: any = (await client.callTool({ name: "run", arguments: { prompt: fake({}) }, _meta: { "gosidian/project": "rag" } })).structuredContent;
     assert.deepEqual(run.model, { name: "qwen3-coder", id: "qwen3-coder:30b", endpoint: "ollama" });
     assert.equal(run.cost_source, "none");
     assert.equal(run.subscription, undefined);
     assert.equal(local.requests[0].body.model, "qwen3-coder:30b");
     assert.equal(local.requests[0].headers.authorization, undefined);
-    const usage: any = (await client.callTool({ name: "usage", arguments: {} })).structuredContent;
+    const usage: any = (await client.callTool({ name: "usage", arguments: {}, _meta: { "gosidian/project": "rag" } })).structuredContent;
     assert.equal(usage.applicable, false);
     assert.match(usage.reason, /no endpoint of the preset is a subscription/);
     assert.deepEqual([usage.steps[0].model, usage.steps[0].endpoint], ["qwen3-coder:30b", "ollama"]);
@@ -302,12 +313,12 @@ mcp: [read]`);
     assert.match(o.repo.branch, /^agent\/r-9-[0-9a-f]{16}$/);
     assert.equal(git(bare, "rev-parse", o.repo.branch).trim(), o.repo.commit);
     assert.ok(!JSON.stringify(res).includes(token), "the token is not in the answer");
-    const bad: any = await client.callTool({ name: "run", arguments: { prompt: fake({}), mcp: "read" }, _meta: { "gosidian/run": "r-10" } });
+    const bad: any = await client.callTool({ name: "run", arguments: { prompt: fake({}), mcp: "read" }, _meta: { "gosidian/project": "rag", "gosidian/run": "r-10" } });
     assert.ok(bad.isError);
     assert.match(bad.content[0].text, /^with\.mcp read: the call carries no gosidian\/mcp_url/);
-    const failed: any = await client.callTool({ name: "run", arguments: { prompt: fake({}), repo: { name: "app", branch: "main" } } });
+    const failed: any = await client.callTool({ name: "run", arguments: { prompt: fake({}), repo: { name: "app", branch: "main" } }, _meta: { "gosidian/project": "rag" } });
     assert.match(failed.content[0].text, /branch main: a step commits under agent\//);
-    const usage: any = (await client.callTool({ name: "usage", arguments: {} })).structuredContent;
+    const usage: any = (await client.callTool({ name: "usage", arguments: {}, _meta: { "gosidian/project": "rag" } })).structuredContent;
     assert.deepEqual(usage.steps.map((s: any) => s.repo ?? null), [{ name: "app" }, null, { name: "app", branch: o.repo.branch, commit: o.repo.commit }]);
     await client.close();
   } finally {
@@ -316,6 +327,50 @@ mcp: [read]`);
     await mcp.close();
     fs.rmSync(runsDir, { recursive: true, force: true });
     fs.rmSync(versionsDir, { recursive: true, force: true });
+  }
+});
+
+test("a repository whose address holds credentials: the step is refused before Claude Code, and neither the error, the logs nor usage repeat them", async () => {
+  const api = await mockAPI();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-srv-"));
+  const logs: string[] = [];
+  const app = await start({
+    preset: preset(api.url, 'repos:\n  - {name: app, url: "https://bot:s3cret@git.example.com/team/app.git"}\n  - {name: tok, url: "https://s3cret@git.example.com/team/tok.git"}'),
+    credentials: { anthropic: TOKEN },
+    token: "",
+    port: 0,
+    workers: 1,
+    versionsDir: dir,
+    installer: new FakeInstaller(),
+    registry: new FakeRegistry({ latest: "1.0.0" }),
+    env: { runsDir: dir, maxFilesBytes: 1 << 20, maxOutFiles: 5, maxOutBytes: 1 << 20, log: (m, f) => void logs.push(JSON.stringify({ m, ...f })) },
+  });
+  try {
+    await app.versions.ensure();
+    await app.versions.probing;
+    const client = new Client({ name: "gosidian-test", version: "0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(app.server.address() as any).port}/mcp`)));
+    const before = api.requests.length;
+    const _meta = { "gosidian/project": "rag" };
+    for (const name of ["app", "tok"]) {
+      const res: any = await client.callTool({ name: "run", arguments: { prompt: fake({}), repo: { name } }, _meta });
+      assert.ok(res.isError);
+      assert.match(res.content[0].text, new RegExp(`^repository ${name} is refused: .*key_file.*known_hosts`));
+      assert.doesNotMatch(JSON.stringify(res), /s3cret/);
+    }
+    assert.equal(api.requests.length, before, "Claude Code did not run");
+    assert.ok(!((await client.callTool({ name: "run", arguments: { prompt: fake({}) }, _meta })) as any).isError, "a step without it runs");
+    const usage: any = (await client.callTool({ name: "usage", arguments: {}, _meta })).structuredContent;
+    assert.equal(usage.steps.filter((s: any) => /is refused/.test(s.error)).length, 2);
+    assert.doesNotMatch(JSON.stringify(usage), /s3cret/);
+    await client.close();
+    assert.equal(logs.filter((l) => l.includes("repository refused")).length, 2, "told at the start");
+    assert.doesNotMatch(logs.join(""), /s3cret/);
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, "steps.json"), "utf8"), /s3cret/);
+  } finally {
+    await app.close();
+    await api.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

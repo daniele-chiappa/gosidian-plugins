@@ -4,6 +4,30 @@ The changes of the `claude` plugin, newest first. A tag `claude/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-claude:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.7.0] — 2026-12-26
+
+The manifest changes in the description of `usage`: accept it again, as
+with every version.
+
+### Security
+- **A repository's `url` with a password or a token in it is refused**
+  (`https://user:password@…`, a token as the user name of an `https://`
+  one, `ssh://git:password@…`): git wrote it in the repository's
+  configuration, which the agent reads. A step on that repository fails
+  before anything runs, with an error that says what to do and does not
+  repeat the credentials; the plugin says it at its start too, and the
+  other steps run. **If a preset has one, move that repository to SSH**,
+  with a deploy key in `key_file` and the host's keys in `known_hosts`,
+  and change the password or the token. `git@host:…` and
+  `ssh://git@host/…` are as before. The same holds for `pr.api`, whose
+  token goes in `pr.token_file`.
+- **`usage` gives the steps of the project that calls it alone**: it gave
+  those of every project, with their run, model, branch, cost and error.
+  gosidian says which project calls, no setting does; a call without one
+  gets no steps. The subscription's session and week are given as before.
+  A pipeline that draws a dashboard of every project's steps now sees its
+  own project's only: run one in each.
+
 ## [0.6.1] — 2026-12-26
 
 What a review of the code found, and hono at the version that fixes its

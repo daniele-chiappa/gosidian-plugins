@@ -23,7 +23,7 @@ import {
 import { CONTRACT, META } from "./kit/contract.ts";
 import { RepoError } from "./kit/git.ts";
 import { prDescription, prOutput, prSchema, pullRequest, type PRRequest } from "./kit/pulls.ts";
-import { hostsOf } from "./kit/repos.ts";
+import { hostsOf, logRefusals } from "./kit/repos.ts";
 import { AnthropicProxy, upstreamsOf } from "./proxy.ts";
 import { ClaudeProber, runStep, StepError, VERSION, type Env } from "./run.ts";
 import { Subscription } from "./subscription.ts";
@@ -95,7 +95,7 @@ export function operations(p: Preset): Operation[] {
     {
       name: "usage",
       access: "read",
-      description: "How much of the subscription's session (5 hours) and week is used and left, and when each resets (not applicable without one); and the last steps run, each with its model, endpoint, tokens and cost",
+      description: "How much of the subscription's session (5 hours) and week is used and left, and when each resets (not applicable without one); and the last steps the project ran, each with its model, endpoint, tokens and cost",
       input: usageSchema,
       output: usageOutput,
     },
@@ -204,6 +204,7 @@ export interface StartOptions {
 export async function start(opts: StartOptions): Promise<App> {
   const { preset } = opts;
   const elog = opts.env.log;
+  logRefusals(preset.repos, elog);
   const endpoints = Object.values(preset.endpoints);
   // The subscription's endpoint, and the one of Anthropic's the plugin asks
   // for the API's models.
@@ -344,11 +345,11 @@ export async function start(opts: StartOptions): Promise<App> {
       const s = check(ops[2], args);
       return { output: await versions.update(s.version, s.switch) };
     },
-    usage: async (args) => {
+    usage: async (args, meta) => {
       const s = check(ops[3], args);
       if (s.since !== undefined && Number.isNaN(Date.parse(s.since))) throw new StepError(`since ${JSON.stringify(s.since)} is not a time (2026-10-16T07:00:00Z)`);
       const info = await subscription!.read(s.max_age * 1000);
-      return { output: { ...info, min_left_percent: preset.limits.min_left_percent, steps: steps.list(s.steps, s.since) } };
+      return { output: { ...info, min_left_percent: preset.limits.min_left_percent, steps: steps.list(origin(meta).project, s.steps, s.since) } };
     },
     pr: async (args, _meta, signal) => {
       const o = ops.find((op) => op.name === "pr");

@@ -4,6 +4,29 @@ The changes of the `zepp` plugin, newest first. A tag `zepp/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-zepp:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.6.0] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Changed
+- **A 0 nobody measured is no longer written as 0.** On a day the watch
+  stayed off the wrist Zepp's summary may be there all the same, with 0
+  steps: `zepp.day` wrote "0 steps" in the diary, the app drew the 0 and
+  counted it in its averages, and `get_training_context` gave it to the
+  agents. A 0 of steps or load now stays only on a day the watch was worn
+  at least 12 hours (`min_worn_hours` in `zepp.periods`), else the value is
+  missing: `null` in the reads, no field and no text in the notes, a gap in
+  the app. A 0 of resting heart rate, HRV, their baselines, stress or a
+  sleep's score, which have no 0, is always missing, in the averages of
+  weeks and months too.
+- `zepp.periods` left out every 0 of steps: the one of a day worn long
+  enough is a measure, is written, and counts in the averages.
+- A workout without its time has no `workout_min` and no "0 min".
+
+The notes `zepp.periods` writes lose the old zeros when a run writes them
+again (whole: with `frontmatter_merge` gosidian keeps the old key); a
+diary's section, which `zepp.day` adds once, stays as it was written.
+
 ## [0.5.2] — 2026-12-26
 
 The manifest is the same but for the version.

@@ -33,6 +33,16 @@ can be copied to the other.
   contract: a missing value is `null`, never `0`; days are the user's local
   days, a night belongs to the day the user woke up. A workout's GPS route
   is not given out unless `ZEPP_ROUTES=true`.
+- **A 0 nobody measured is missing.** Zepp's summary of a day is there also
+  when the watch stayed in a drawer, all zeros. In `get_training_context`,
+  and in all that is made of it (`zepp.day`, `zepp.periods`, the app), a 0
+  of steps or load stays only when the watch was worn 12 hours that day
+  (`min_worn_hours` in `zepp.periods`), estimated from its heart-rate
+  samples; else it is `null`. A 0 of what has no 0 (resting heart rate,
+  HRV, their baselines, stress, a sleep's score) is always `null`. The
+  stored values (`get_metric_series`, `get_metric_records`) and
+  ZeppBridge's own analyses (`get_baselines`, `get_period_comparison`)
+  are as ZeppBridge gives them.
 
 ## The tools
 
@@ -70,7 +80,7 @@ Zepp refuses fails the node, with what to do.
 night that ended that morning (sleep, its stages and score, readiness,
 resting heart rate and night HRV against the user's baselines) and the day
 before (steps, stress, load, workouts). What the watch did not measure is
-not written.
+not written: `0 steps` appears only for a day it was worn 12 hours.
 
 | Setting | | |
 |---|---|---|
@@ -134,8 +144,9 @@ for a database of them.
   difference from the period before; the average bedtime and wake-up time
   and how much they vary; the load (when there was any) and the workouts,
   their minutes by kind.
-- **What counts**: a value nobody measured is left out, never 0, and 0
-  steps is no measure (the watch was off). The minutes worn are estimated
+- **What counts**: a value nobody measured is left out, never 0: 0 steps
+  is a measure only on a day worn at least `min_worn_hours`, on another the
+  watch was off. The minutes worn are estimated
   from the heart-rate samples (a gap up to ten minutes between two was
   worn); a day that is over and was worn less than `min_worn_hours` is
   `partial`: its steps and stress stay out of the averages, its night
@@ -150,7 +161,7 @@ for a database of them.
 | `by` | `week` | `day`, `week` or `month` |
 | `count` | 1 | how many periods, the current one the last (1 to 90) |
 | `lang` | `it` | `it` or `en`: the titles and the text |
-| `min_worn_hours` | 12 | a day over and worn less is partial |
+| `min_worn_hours` | 12 | a day over and worn less is partial, and its 0 steps no measure |
 | `skip_empty` | false | leave out the periods without a measured day |
 
 Output: `periods`, each with `id` (`2026-12-04`, `2026-W49`, `2026-12`),
@@ -177,6 +188,11 @@ nodes:
       frontmatter: "{{ item.frontmatter }}"
       body: "{{ item.markdown }}"
 ```
+
+Written like this, a note's frontmatter is the one of the last run: a
+field that is no longer there (a 0 that was no measure) leaves the note.
+With `frontmatter_merge`, or `mode: append`, gosidian keeps the keys it is
+not given, the old 0 among them: write these notes whole.
 
 A diary can then show the day's note with an embed,
 `![[watch/days/2026-12-04]]`, which shows it as it is when the night came
@@ -230,7 +246,7 @@ gap in the line, never a zero.
 ```yaml
 services:
   zepp:
-    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.5.2
+    image: ghcr.io/daniele-chiappa/gosidian-zepp:0.6.0
     restart: unless-stopped
     env_file: [zepp.env]          # ZEPPBRIDGE_APP_TOKEN, ZEPP_USER_ID
     environment:

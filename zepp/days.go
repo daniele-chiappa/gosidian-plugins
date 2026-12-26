@@ -42,18 +42,10 @@ func (d *dayRecord) partial(minWorn float64) bool {
 // counts says the day's activity counts in an average: over, and worn.
 func (d *dayRecord) counts(minWorn float64) bool { return d.complete && !d.partial(minWorn) }
 
-// steps is the day's steps; 0 is not a measure (the watch was off).
-func (d *dayRecord) steps() *float64 {
-	if d.row.Steps == nil || *d.row.Steps == 0 {
-		return nil
-	}
-	return d.row.Steps
-}
-
 func (d *dayRecord) empty() bool {
 	r := d.row
 	return d.night == nil && d.wornMin == nil && len(d.workouts) == 0 && r.SleepMinutes == nil && r.Readiness == nil &&
-		r.RestingHr == nil && r.SleepHrv == nil && d.steps() == nil && r.Stress == nil && (r.TrainingLoad == nil || *r.TrainingLoad == 0)
+		r.RestingHr == nil && r.SleepHrv == nil && r.Steps == nil && r.Stress == nil && r.TrainingLoad == nil
 }
 
 type baseline struct {
@@ -75,8 +67,9 @@ const wearCacheName = "gosidian-zepp-wear.json"
 // a phone that synced late may still bring a day's samples.
 const wearSettled = 2
 
-// loadDays reads the days from..today (today included).
-func (p *Plugin) loadDays(ctx context.Context, from, today time.Time) (*dayData, error) {
+// loadDays reads the days from..today (today included). A 0 of a day the
+// watch was worn less than minWorn hours is no measure.
+func (p *Plugin) loadDays(ctx context.Context, from, today time.Time, minWorn float64) (*dayData, error) {
 	loc := today.Location()
 	n := daysBetween(from, today) + 1
 	if n > contextDays {
@@ -88,10 +81,24 @@ func (p *Plugin) loadDays(ctx context.Context, from, today time.Time) (*dayData,
 	}
 	day := func(t time.Time) *dayRecord { return data.days[t.In(loc).Format(time.DateOnly)] }
 
-	// The training context: the rows and the workouts.
-	raw, err := p.read(ctx, "get_training_context", map[string]any{"days": n})
+	worn, err := p.wornByDay(ctx, from, today, today)
 	if err != nil {
 		return nil, err
+	}
+	for key, w := range worn {
+		if w > 0 {
+			data.days[key].wornMin = &w
+		}
+	}
+
+	// The training context: the rows and the workouts.
+	raw, err := p.readLibrary(ctx, "get_training_context", map[string]any{"days": n})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range contextRows(raw) {
+		date, _ := r["date"].(string)
+		nullUnworn(r, worn[date], minWorn)
 	}
 	b, _ := json.Marshal(raw)
 	var c struct {
@@ -113,9 +120,6 @@ func (p *Plugin) loadDays(ctx context.Context, from, today time.Time) (*dayData,
 	}
 
 	if err := p.loadNights(ctx, data, from, day); err != nil {
-		return nil, err
-	}
-	if err := p.loadWear(ctx, data, from, today); err != nil {
 		return nil, err
 	}
 	raw, err = p.read(ctx, "get_baselines", map[string]any{"metrics": []string{"resting_hr", "sleep_hrv"}})
@@ -231,7 +235,11 @@ func (p *Plugin) writeWearCache(c wearCache) {
 
 // dropWearCache forgets the minutes worn: a sync of the days back may
 // bring samples the cache did not count.
-func (p *Plugin) dropWearCache() { _ = os.Remove(p.wearCachePath()) }
+func (p *Plugin) dropWearCache() {
+	p.wearMu.Lock()
+	defer p.wearMu.Unlock()
+	_ = os.Remove(p.wearCachePath())
+}
 
 // wornMinutes estimates the minutes a day's samples cover: a gap up to
 // ten minutes between two samples was worn (the watch samples every
@@ -251,37 +259,39 @@ func wornMinutes(ts []time.Time) float64 {
 	return min(worn, 24*60)
 }
 
-// loadWear counts the minutes worn of each day, from the cache for the
-// days settled, from the heart-rate samples for the others.
-func (p *Plugin) loadWear(ctx context.Context, data *dayData, from, today time.Time) error {
+// wornByDay gives the minutes the watch was worn each day from..to, 0 when
+// it was not: from the cache for the days settled, from the heart-rate
+// samples for the others.
+func (p *Plugin) wornByDay(ctx context.Context, from, to, today time.Time) (map[string]float64, error) {
 	loc := today.Location()
+	out := map[string]float64{}
+	p.wearMu.Lock()
 	cache := p.readWearCache()
+	p.wearMu.Unlock()
 	settled := today.AddDate(0, 0, -wearSettled)
-	first := today.AddDate(0, 0, 1) // the first day to read; none when it stays after today
-	for d := from; !d.After(today); d = d.AddDate(0, 0, 1) {
+	first := to.AddDate(0, 0, 1) // the first day to read; none when it stays after to
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 		key := d.Format(time.DateOnly)
 		if v, ok := cache.Days[key]; ok && d.Before(settled) {
-			if v > 0 {
-				data.days[key].wornMin = &v
-			}
+			out[key] = v
 			continue
 		}
 		if d.Before(first) {
 			first = d
 		}
 	}
-	if first.After(today) {
-		return nil
+	if first.After(to) {
+		return out, nil
 	}
 	samples := map[string][]time.Time{}
 	const page, maxPages = 200, 1000
 	for offset, pages := 0, 0; pages < maxPages; offset, pages = offset+page, pages+1 {
 		// A day either side: a sample's date may be another zone's.
-		raw, err := p.read(ctx, "get_metric_records", map[string]any{"metric": "heart_rate", "source": "metric_samples",
-			"startDate": first.AddDate(0, 0, -1).Format(time.DateOnly), "endDate": today.AddDate(0, 0, 1).Format(time.DateOnly),
+		raw, err := p.readLibrary(ctx, "get_metric_records", map[string]any{"metric": "heart_rate", "source": "metric_samples",
+			"startDate": first.AddDate(0, 0, -1).Format(time.DateOnly), "endDate": to.AddDate(0, 0, 1).Format(time.DateOnly),
 			"limit": page, "offset": offset})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		b, _ := json.Marshal(raw)
 		var r struct {
@@ -291,7 +301,7 @@ func (p *Plugin) loadWear(ctx context.Context, data *dayData, from, today time.T
 			} `json:"records"`
 		}
 		if err := json.Unmarshal(b, &r); err != nil {
-			return fmt.Errorf("ZeppBridge's heart-rate samples: %w", err)
+			return nil, fmt.Errorf("ZeppBridge's heart-rate samples: %w", err)
 		}
 		for _, x := range r.Records {
 			if t, err := time.Parse(time.RFC3339, x.Timestamp); err == nil {
@@ -303,23 +313,32 @@ func (p *Plugin) loadWear(ctx context.Context, data *dayData, from, today time.T
 			break
 		}
 	}
-	for d := first; !d.After(today); d = d.AddDate(0, 0, 1) {
+	fresh := map[string]float64{}
+	for d := first; !d.After(to); d = d.AddDate(0, 0, 1) {
 		key := d.Format(time.DateOnly)
-		worn := 0.0
-		if ts := samples[key]; len(ts) > 0 {
-			worn = wornMinutes(ts)
-			data.days[key].wornMin = &worn
-		}
+		out[key] = wornMinutes(samples[key])
 		if d.Before(settled) {
-			cache.Days[key] = worn
+			fresh[key] = out[key]
 		}
 	}
-	// The cache keeps a year.
+	if len(fresh) > 0 {
+		p.keepWear(fresh, today)
+	}
+	return out, nil
+}
+
+// keepWear adds the days counted to the cache, which keeps a year.
+func (p *Plugin) keepWear(days map[string]float64, today time.Time) {
+	p.wearMu.Lock()
+	defer p.wearMu.Unlock()
+	cache := p.readWearCache()
+	for k, v := range days {
+		cache.Days[k] = v
+	}
 	for k := range cache.Days {
-		if t, err := time.ParseInLocation(time.DateOnly, k, loc); err != nil || t.Before(today.AddDate(-1, 0, 0)) {
+		if t, err := time.ParseInLocation(time.DateOnly, k, today.Location()); err != nil || t.Before(today.AddDate(-1, 0, 0)) {
 			delete(cache.Days, k)
 		}
 	}
 	p.writeWearCache(cache)
-	return nil
 }

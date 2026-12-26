@@ -70,19 +70,21 @@ const configureSchema = `{"type": "object", "required": ["bot", "run", "access"]
 
 const removeSchema = `{"type": "object", "required": ["bot"], "properties": {"bot": {"type": "string"}}}`
 
-// Manifest is what the plugin says of itself: two tools, which gosidian
+// Manifest is what the plugin says of itself: three tools, which gosidian
 // calls itself for the notes type: chat (its docs/chat.md), and the node
-// images, which a bot's pipeline uses for the screenshots of an answer.
+// images, which a bot's pipeline uses for the screenshots of an answer. The
+// tools are internal: a bot is known by its name alone, whatever project
+// configured it, so an agent of one project must not reach another's.
 func (p *Plugin) Manifest() map[string]any {
 	return map[string]any{
 		"name": p.set.Name, "version": version, "gosidian": 1,
 		"description": "Bots: a chat on the documents of a project, as a widget for any page and a page of its own, answered by a pipeline of the project",
 		"tools": []any{
-			map[string]any{"name": "chat_configure", "access": "write", "input_schema": json.RawMessage(configureSchema),
-				"description": "Configures a bot, as gosidian does from its note type: chat: its scopes, who may chat, the run token of its pipeline. Gosidian calls it; an agent has no use for it"},
-			map[string]any{"name": "chat_remove", "access": "write", "input_schema": json.RawMessage(removeSchema),
+			map[string]any{"name": "chat_configure", "access": "write", "internal": true, "input_schema": json.RawMessage(configureSchema),
+				"description": "Configures a bot, as gosidian does from its note type: chat: its scopes, who may chat, the run token of its pipeline"},
+			map[string]any{"name": "chat_remove", "access": "write", "internal": true, "input_schema": json.RawMessage(removeSchema),
 				"description": "Takes a bot out, as gosidian does when its note goes"},
-			map[string]any{"name": "chat_bots", "access": "read", "input_schema": json.RawMessage(`{"type": "object", "properties": {}}`),
+			map[string]any{"name": "chat_bots", "access": "read", "internal": true, "input_schema": json.RawMessage(`{"type": "object", "properties": {}}`),
 				"description": "The bots the plugin has, and since when it runs: gosidian asks it to hand them again after a restart"},
 		},
 		"nodes": []any{

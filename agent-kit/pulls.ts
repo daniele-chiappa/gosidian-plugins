@@ -4,7 +4,7 @@
 // step opened, then deletes its branch. pr acts only on a pull request of
 // the repository itself, from a branch under the preset's prefix.
 import fs from "node:fs";
-import { RepoError, type Repo } from "./repos.ts";
+import { apiRefusal, RepoError, type Repo } from "./repos.ts";
 
 const API_TIMEOUT = 30_000;
 
@@ -87,6 +87,9 @@ interface GiteaPR {
 // /repos/<owner>/<name>, with the plugin's token.
 async function gitea(repo: Repo, what: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; text: string }> {
   const pr = repo.pr!;
+  // fetch would refuse it too, with the address in its error.
+  const refused = apiRefusal(repo);
+  if (refused) throw new RepoError(refused);
   const token = fs.readFileSync(pr.token_file, "utf8").trim();
   const signals = [AbortSignal.timeout(API_TIMEOUT), ...(signal ? [signal] : [])];
   try {

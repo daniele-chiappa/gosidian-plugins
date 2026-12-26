@@ -164,7 +164,7 @@ function workoutsSection(c: Context): HTMLElement {
     tr.append(
       el('td', '', `${dayLabel(wk.date, today, w)} ${time}`),
       el('td', '', w.sport(wk.type)),
-      el('td', '', duration(wk.movingSeconds ?? wk.elapsedSeconds)),
+      el('td', '', duration(wk.movingSeconds ?? wk.elapsedSeconds) || '—'),
       el('td', '', wk.distanceMeters ? `${number(wk.distanceMeters / 1000, w.lang, 2)} km` : '—'),
       el('td', '', wk.avgHr ? `${wk.avgHr} bpm` : '—'),
       el('td', '', wk.trainingLoad !== null ? number(wk.trainingLoad, w.lang) : '—'),

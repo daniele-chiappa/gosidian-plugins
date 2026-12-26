@@ -111,6 +111,8 @@ hosts:
   assert.equal(n.contract, "command-run/1");
   assert.deepEqual(n.files, ["files"]);
   assert.equal(n.file_refs, true);
+  assert.equal(n.max_concurrent, 2, "EXEC_WORKERS' default");
+  assert.equal((manifest(p, 4) as any).nodes[0].max_concurrent, 4);
   assert.deepEqual(m.permissions, { files: true, network: ["gosidian", "web1.example.com:2222", "[fd00::5]:22", "git.example.com", "registry.npmjs.org"] });
   const props = n.input_schema.properties;
   assert.deepEqual(props.target.enum, ["local", "web1", "v6"]);

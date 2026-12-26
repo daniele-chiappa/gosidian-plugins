@@ -37,9 +37,9 @@ for (let i = 0; i < 120; i++) {
   if (ver && Object.keys(ver.aliases ?? {}).length) break;
   await sleep(3000);
 }
-const run: any = await call("run", { prompt: "Rispondi solo: ok", model: "haiku" }, { "gosidian/llm_tokens_left": 500000 });
+const run: any = await call("run", { prompt: "Rispondi solo: ok", model: "haiku" }, { "gosidian/project": "smoke", "gosidian/llm_tokens_left": 500000 });
 console.log("run:", JSON.stringify(run, null, 2));
 console.log("version:", JSON.stringify({ ...ver, models: (ver?.models ?? []).map((m: any) => `${m.id} [${m.effort.join(",")}]`) }, null, 2));
-console.log("usage:", JSON.stringify(await call("usage", {}), null, 2));
+console.log("usage:", JSON.stringify(await call("usage", {}, { "gosidian/project": "smoke" }), null, 2));
 await c.close();
 if (!run || run.subtype !== "success") process.exit(1);

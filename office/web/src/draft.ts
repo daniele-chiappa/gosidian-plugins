@@ -167,6 +167,17 @@ export function fromProfile(p: Palette, role: Role, live: RoleLive | undefined, 
   return !own(live, f) && gives(profileOf(p, role), f);
 }
 
+// giverOf is the profile, as the form names it, whose value the role has
+// again when its field f is left to the default: a text emptied, the
+// executor's own access, every plugin's tools. A change can only take the
+// field away from the block there (setOp), and the profile's holds. null
+// when no profile gives one, and the role has the default.
+export function giverOf(p: Palette, role: Role, f: EditField): string | null {
+  const prof = profileOf(p, role);
+  const v = prof !== null && gives(prof, f) ? prof.fields[f] : null;
+  return prof !== null && v !== null && v !== undefined && v !== '' ? prof.title || prof.name : null;
+}
+
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }

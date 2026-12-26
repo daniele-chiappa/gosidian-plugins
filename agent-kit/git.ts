@@ -8,7 +8,7 @@
 // user's configuration, without filters.
 import fs from "node:fs";
 import path from "node:path";
-import { RepoError, type Repo } from "./repos.ts";
+import { apiRefusal, refusal, RepoError, type Repo } from "./repos.ts";
 import { exec } from "./exec.ts";
 import { openPR } from "./pulls.ts";
 import { knownHostsFile, sshCommand } from "./ssh.ts";
@@ -108,6 +108,8 @@ export class Workspace {
   private readonly signal?: AbortSignal;
 
   private constructor(repo: Repo, req: RepoRequest, base: string, branch: string, root: string, workTree: string, signal?: AbortSignal, readOnly = false) {
+    const refused = refusal(repo) ?? (req.pr ? apiRefusal(repo) : undefined);
+    if (refused) throw new RepoError(refused);
     this.repo = repo;
     this.req = req;
     this.base = base;

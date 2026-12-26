@@ -831,6 +831,16 @@ button.danger,
   font-size: 12px;
 }
 
+.kept {
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 12px;
+}
+
 .eproblems {
   margin: 0;
   padding: 6px 8px 6px 22px;

@@ -4,6 +4,30 @@ The changes of the `exec` plugin, newest first. A tag `exec/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-exec:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.0] — 2026-12-26
+
+The manifest changes: accept it again (`gosidian plugin show exec`, then
+`gosidian plugin accept exec <sha>`).
+
+### Changed
+- **The manifest says how many steps run at once** (`max_concurrent` of the
+  node `run`, as many as `EXEC_WORKERS`): gosidian, 2.165 or later, queues
+  the others, where their time does not run. They waited in the plugin, and
+  a step could reach its node's `timeout` before it started. From now on
+  another `EXEC_WORKERS` is another manifest, to accept again.
+
+### Security
+- **A repository's `url` with a password or a token in it is refused**
+  (`https://user:password@…`, a token as the user name of an `https://`
+  one, `ssh://git:password@…`): git wrote it in the repository's
+  configuration, which the step reads. A step on that repository fails
+  before anything runs, with an error that says what to do and does not
+  repeat the credentials; the plugin says it at its start too, and the
+  other steps run. **If a preset has one, move that repository to SSH**,
+  with a deploy key in `key_file` and the host's keys in `known_hosts`,
+  and change the password or the token. `git@host:…` and
+  `ssh://git@host/…` are as before.
+
 ## [0.1.13] — 2026-12-26
 
 What a review of the code found, and hono at the version that fixes its

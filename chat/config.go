@@ -39,9 +39,10 @@ type Settings struct {
 	// IPPerMinute caps the messages of one address a minute, all bots
 	// together (CHAT_IP_PER_MINUTE).
 	IPPerMinute int
-	// TrustProxy reads the client's address from X-Forwarded-For, behind a
-	// proxy that sets it (CHAT_TRUST_PROXY).
-	TrustProxy bool
+	// TrustedProxies is how many proxies of its own the plugin is behind,
+	// each of which adds to X-Forwarded-For the address it was called from
+	// (CHAT_TRUST_PROXY); 0 reads no header.
+	TrustedProxies int
 	// WidgetDir holds chat.js (CHAT_WIDGET_DIR).
 	WidgetDir string
 	// FrameAncestors are origins besides gosidian's public address that may
@@ -124,12 +125,17 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		}
 		s.FrameAncestors = append(s.FrameAncestors, u.Scheme+"://"+u.Host)
 	}
-	switch strings.ToLower(getenv("CHAT_TRUST_PROXY")) {
-	case "", "0", "false", "no":
-	case "1", "true", "yes":
-		s.TrustProxy = true
+	// Until 0.5.9 it was a yes or a no: yes is one proxy.
+	switch v := strings.ToLower(strings.TrimSpace(getenv("CHAT_TRUST_PROXY"))); v {
+	case "", "false", "no":
+	case "true", "yes":
+		s.TrustedProxies = 1
 	default:
-		return s, errors.New("CHAT_TRUST_PROXY: true or false")
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return s, fmt.Errorf("CHAT_TRUST_PROXY %q: how many proxies the plugin is behind, 0 for none", v)
+		}
+		s.TrustedProxies = n
 	}
 	return s, nil
 }

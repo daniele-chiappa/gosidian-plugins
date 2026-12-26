@@ -15,7 +15,9 @@ docker build --build-context kit=agent-kit -t gosidian-claude claude/
 - `repos.ts`: the repositories of a preset, the closed list a step may
   work on: URL, deploy key and pinned host keys for SSH, base branch,
   the prefix of the steps' branches, the protected ones, the author, the
-  limits, the pull requests (Gitea).
+  limits, the pull requests (Gitea). An address that holds a password or a
+  token is refused (`refusal`): `git.ts` runs nothing on that repository,
+  and `logRefusals` tells at the plugin's start.
 - `git.ts`: the repository of a step. The plugin's server clones it on a
   branch of the step's own, the agent edits the files, the server commits
   what changed (the output names the files), pushes the branch and opens

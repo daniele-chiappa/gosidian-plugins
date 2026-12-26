@@ -490,6 +490,9 @@ func cleanResult(tool string, raw json.RawMessage) (map[string]any, error) {
 	}
 	delete(out, "scope")
 	nullMissingIn(out)
+	if tool == "get_training_context" {
+		nullImpossibleZeros(out)
+	}
 	englishUnitsIn(out)
 	englishTextsIn(out)
 	for k, v := range englishFields {

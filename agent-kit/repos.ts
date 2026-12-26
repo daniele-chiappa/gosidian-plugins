@@ -75,6 +75,45 @@ export const repoSchema = {
   },
 };
 
+// hasCredentials says whether an address holds a password or a token: a
+// password in any (user:password@), or a user name alone over HTTP, where it
+// is a token's place. git@host and ssh://git@host name the user of a key.
+export function hasCredentials(address: string): boolean {
+  const m = /^(?:[a-z0-9+.-]+::)*([a-z][a-z0-9+.-]*):\/\/(.*)$/is.exec(address);
+  // git:password@host:path, a slip in the scp-like form.
+  if (!m) return /^[^/:@]+:.*@[^/:@]+:/s.test(address);
+  const [, scheme, rest] = m;
+  const authority = rest.split(/[/?#]/, 1)[0];
+  const at = authority.lastIndexOf("@");
+  // A password with a / or a # not encoded ends the authority early: what
+  // follows the colon is then no port.
+  if (at < 0) return rest.includes("@") && /^[^:[\]]+:.*[^0-9]/s.test(authority);
+  const user = authority.slice(0, at);
+  return /^https?$/i.test(scheme) ? user !== "" : /:./s.test(user);
+}
+
+// refusal says why a step may not work on a repository, whatever the
+// request: its address holds credentials, which git writes in the
+// repository's configuration, where the step reads them. The message never
+// repeats the address. undefined: nothing to refuse.
+export function refusal(repo: Repo): string | undefined {
+  if (!hasCredentials(repo.url)) return undefined;
+  return `repository ${repo.name} is refused: its url in the preset holds a password or a token, which the step could read. Take it out: a repository that needs credentials goes over SSH (git@host:owner/name.git), with a deploy key in key_file and the host's keys in known_hosts`;
+}
+
+// apiRefusal is the same of the pull requests' API, whose token has a file.
+export function apiRefusal(repo: Repo): string | undefined {
+  if (!repo.pr || !hasCredentials(repo.pr.api)) return undefined;
+  return `repository ${repo.name}: its pr.api in the preset holds a password or a token. Take it out: the token goes in a file, pr.token_file`;
+}
+
+// logRefusals tells at the start which repositories no step may work on.
+export function logRefusals(repos: Repo[], log: (msg: string, fields?: Record<string, unknown>) => void): void {
+  for (const r of repos) {
+    for (const error of [refusal(r), apiRefusal(r)]) if (error) log("repository refused", { repo: r.name, error });
+  }
+}
+
 export const reposSchema = { type: "array", items: repoSchema };
 
 const DEFAULT_AUTHOR = { name: "gosidian agent", email: "agent@gosidian.invalid" };
@@ -93,7 +132,9 @@ export function parseRepos(raw: any[] | undefined, file: string): Repo[] {
     const what = `${file}: repos ${r.name}`;
     if (seen.has(r.name)) throw new Error(`${what} twice`);
     seen.add(r.name);
-    if (/^-|[\s\x00-\x1f]/.test(r.url) || /^ext::/.test(r.url)) throw new Error(`${what}: ${JSON.stringify(r.url)} is not a repository's URL`);
+    if (/^-|[\s\x00-\x1f]/.test(r.url) || /^ext::/.test(r.url)) {
+      throw new Error(`${what}: ${hasCredentials(r.url) ? "url (not shown, it holds credentials)" : JSON.stringify(r.url)} is not a repository's URL`);
+    }
     if (r.known_hosts && r.known_hosts_file) throw new Error(`${what}: known_hosts or known_hosts_file, not both`);
     const known = r.known_hosts_file ? fs.readFileSync(r.known_hosts_file, "utf8") : r.known_hosts;
     if (isSSH(r.url)) {

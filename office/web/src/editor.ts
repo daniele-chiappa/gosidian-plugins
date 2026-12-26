@@ -7,7 +7,7 @@
 import type { Outgoing } from './bridge';
 import { discard as discardMsg, edit as editMsg, editing as editingMsg, undo as undoMsg } from './bridge';
 import type { Draft, EditField, Op, Palette, PaletteNote } from './draft';
-import { blockLines, fromProfile, gives, listOf, nameProblem, newName, own, problemsOf, profileOf, resetOp, setOp } from './draft';
+import { blockLines, fromProfile, gives, giverOf, listOf, nameProblem, newName, own, problemsOf, profileOf, resetOp, setOp } from './draft';
 import type { Lang } from './i18n';
 import { t } from './i18n';
 import type { Role, TeamView } from './model';
@@ -35,6 +35,10 @@ let pending: string | null = null;
 let status = '';
 let confirmDiscard = false;
 let confirmRemove: string | null = null;
+// The field just emptied, or left to the default, whose value is its
+// profile's: the form says so beside it, until the person writes in it or
+// changes something else.
+let emptied: { role: string; field: EditField } | null = null;
 let addError = '';
 
 function $(id: string): HTMLElement {
@@ -68,6 +72,7 @@ function change(host: EditorHost, op: Op | null): void {
     return;
   }
   status = '';
+  emptied = null;
   host.send(editMsg(op));
 }
 
@@ -108,6 +113,7 @@ function unchanged(box: HTMLElement, sig: string): boolean {
 
 // clearEdit empties box, so that it is built whole the next time.
 export function clearEdit(box: HTMLElement): void {
+  emptied = null;
   sigs.delete(box);
   box.replaceChildren();
 }
@@ -439,6 +445,53 @@ function profileBits(host: EditorHost, role: Role, f: EditField): HTMLElement[] 
   return [];
 }
 
+interface Kept {
+  note: HTMLElement;
+  // The profile whose value of the field comes back, null when none gives it.
+  giver: string | null;
+  clear(): void;
+  // tell sends op, when there is one, and says the profile's value is back:
+  // the caller has put the control on it again.
+  tell(op: Op | null): void;
+}
+
+// keptNote is the message beside the control of f that its value is in the
+// role's profile, and came back when the person took it away.
+function keptNote(host: EditorHost, role: Role, f: EditField, text: 'profileKeeps' | 'profileKeepsChoice'): Kept {
+  const lang = host.lang();
+  const note = el('p', 'kept');
+  note.id = uid('kept');
+  const palette = host.draft()?.palette;
+  const giver = palette ? giverOf(palette, role, f) : null;
+  const mine = () => emptied?.role === role.name && emptied.field === f;
+  const say = (on: boolean) => {
+    note.textContent = on && giver !== null ? t(lang, text, { profile: giver }) : '';
+    note.hidden = note.textContent === '';
+  };
+  // Taken away over the profile's value the role wrote its own on, the form
+  // is built again with the profile's: it says so then.
+  say(mine() && palette !== undefined && fromProfile(palette, role, host.view()?.roles.get(role.name), f));
+  return {
+    note,
+    giver,
+    clear: () => {
+      if (mine()) {
+        emptied = null;
+      }
+      say(false);
+    },
+    tell: (op) => {
+      if (giver === null) {
+        return;
+      }
+      change(host, op);
+      emptied = { role: role.name, field: f };
+      say(op === null);
+      host.announce(`${t(lang, `field.${f}`)}: ${t(lang, text, { profile: giver })}`);
+    },
+  };
+}
+
 function textField(host: EditorHost, role: Role, f: 'run' | 'model' | 'effort' | 'guide', value: string, list?: string): Row {
   const lang = host.lang();
   const input = el('input');
@@ -450,11 +503,22 @@ function textField(host: EditorHost, role: Role, f: 'run' | 'model' | 'effort' |
   if (list) {
     input.setAttribute('list', list);
   }
+  const kept = keptNote(host, role, f, 'profileKeeps');
+  input.setAttribute('aria-describedby', kept.note.id);
+  input.addEventListener('input', kept.clear);
   input.addEventListener('change', () => {
     const live = host.view()?.roles.get(role.name);
-    change(host, setOp(role, live, f, input.value));
+    const op = setOp(role, live, f, input.value);
+    if (kept.giver === null || input.value.trim() !== '') {
+      change(host, op);
+      return;
+    }
+    // Emptied, and the profile gives it: the value goes back in the field,
+    // which never looks as if the role had none.
+    input.value = value;
+    kept.tell(op);
   });
-  return row(t(lang, `field.${f}`), input, profileBits(host, role, f));
+  return row(t(lang, `field.${f}`), input, [...profileBits(host, role, f), kept.note]);
 }
 
 function listField(host: EditorHost, role: Role, f: 'writes', value: string[]): Row {
@@ -488,6 +552,9 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
   if (!view?.team || !d || !role) {
     clearEdit(box);
     return;
+  }
+  if (emptied !== null && emptied.role !== name) {
+    emptied = null;
   }
   const team = view.team;
   const lang = host.lang();
@@ -578,8 +645,20 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
       o.selected = role.access === v;
       access.append(o);
     }
-    access.addEventListener('change', () => change(host, setOp(role, live, 'access', access.value)));
-    parts.push(row(t(lang, 'field.access'), access, profileBits(host, role, 'access')).box);
+    const accessKept = keptNote(host, role, 'access', 'profileKeepsChoice');
+    access.setAttribute('aria-describedby', accessKept.note.id);
+    access.addEventListener('change', () => {
+      const op = setOp(role, live, 'access', access.value);
+      if (accessKept.giver !== null && access.value === '') {
+        // The executor's default, and the profile gives one: it holds.
+        access.value = role.access;
+        accessKept.tell(op);
+        return;
+      }
+      accessKept.clear();
+      change(host, op);
+    });
+    parts.push(row(t(lang, 'field.access'), access, [...profileBits(host, role, 'access'), accessKept.note]).box);
     const reviewBox = el('div', 'erow');
     const prv = profileOf(d.palette, role);
     reviewBox.append(check(t(lang, 'field.review'), role.review, 'role-review', (on) =>
@@ -609,6 +688,8 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
     toolsInput.placeholder = t(lang, 'listHint');
     toolsInput.disabled = mode !== 'some';
     toolsInput.setAttribute('aria-label', t(lang, 'toolsSome'));
+    const toolsKept = keptNote(host, role, 'tools', 'profileKeepsChoice');
+    const radios = new Map<string, HTMLInputElement>();
     const radio = (value: 'all' | 'none' | 'some', label: string) => {
       const l = el('label', 'check');
       const r = el('input');
@@ -617,7 +698,17 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
       r.value = value;
       r.checked = mode === value;
       r.dataset.edit = 'role-tools-' + value;
+      radios.set(value, r);
       r.addEventListener('change', () => {
+        if (value === 'all' && toolsKept.giver !== null) {
+          // Every plugin's, and the profile names some or none: they hold.
+          radios.get(mode)!.checked = true;
+          toolsInput.value = toolsInput.defaultValue;
+          toolsInput.disabled = mode !== 'some';
+          toolsKept.tell(setOp(role, live, 'tools', null));
+          return;
+        }
+        toolsKept.clear();
         if (value === 'all') {
           change(host, setOp(role, live, 'tools', null));
         } else if (value === 'none') {
@@ -630,14 +721,19 @@ export function renderRoleEdit(box: HTMLElement, host: EditorHost, name: string)
       l.append(r, ' ', label);
       return l;
     };
+    toolsInput.addEventListener('input', toolsKept.clear);
     toolsInput.addEventListener('change', () => {
       const list = listOf(toolsInput.value);
       if (list.length > 0) {
         change(host, setOp(role, live, 'tools', list));
       }
     });
-    parts.push(group(t(lang, 'field.tools'), [radio('all', t(lang, 'toolsAll')), radio('none', t(lang, 'noTools')),
-      radio('some', t(lang, 'toolsSome')), toolsInput, ...profileBits(host, role, 'tools')]));
+    const tools = group(t(lang, 'field.tools'), [radio('all', t(lang, 'toolsAll')), radio('none', t(lang, 'noTools')),
+      radio('some', t(lang, 'toolsSome')), toolsInput, ...profileBits(host, role, 'tools'), toolsKept.note]);
+    // On the group, and on the choice that keeps the focus.
+    tools.setAttribute('aria-describedby', toolsKept.note.id);
+    radios.get('all')!.setAttribute('aria-describedby', toolsKept.note.id);
+    parts.push(tools);
 
     // Its skills: those of the project, and those it names.
     const skills = choices(d.palette.skills, role.skills);

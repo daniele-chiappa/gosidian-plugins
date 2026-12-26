@@ -24,7 +24,7 @@ gosidian need not be on the internet: only the plugin is.
 ```yaml
 services:
   gosidian-chat:
-    image: ghcr.io/daniele-chiappa/gosidian-chat:0.5.9
+    image: ghcr.io/daniele-chiappa/gosidian-chat:0.6.0
     restart: unless-stopped
     read_only: true
     environment:
@@ -50,8 +50,21 @@ gosidian plugin accept chat <sha>
 
 gosidian also needs `[pipelines] files_url`, the address the plugins
 reach it at (the bots' pipelines start there), and its secrets
-(`GOSIDIAN_SECRETS_KEY`). Behind a proxy that terminates TLS, set
-`CHAT_TRUST_PROXY=true` so the limits count the clients' addresses.
+(`GOSIDIAN_SECRETS_KEY`).
+
+Behind a proxy (one that terminates TLS, say) every request comes from the
+proxy's address: set `CHAT_TRUST_PROXY` to the number of proxies between
+the internet and the plugin, so that the limits count the clients'
+addresses: `1` for a reverse proxy, `2` for one behind a CDN. Each proxy
+must add to `X-Forwarded-For` the address it was called from: nginx with
+`$proxy_add_x_forwarded_for`; Caddy and Traefik do it by themselves, but
+behind another proxy they must be told to trust it, or they drop what it
+wrote.
+The client's address is then the one at that place from the right: those
+before it are what the client wrote, and count for nothing. Too low a
+number counts a proxy's address, and the clients share one limit; too high
+a one lets a client choose its address. A header with fewer addresses than
+that did not come through all the proxies: the last hop's address counts.
 
 | Variable | Default | |
 |---|---|---|
@@ -64,7 +77,7 @@ reach it at (the bots' pipelines start there), and its secrets
 | `CHAT_MAX_HISTORY` | `10` | the turns before a message the pipeline gets |
 | `CHAT_PER_MINUTE`, `CHAT_PER_SESSION`, `CHAT_MAX_MESSAGE` | `10`, `200`, `2000` | a bot's limits when its note sets none: messages a minute and in a conversation, characters of a message |
 | `CHAT_IP_PER_MINUTE` | `60` | messages a minute from one address, all bots together |
-| `CHAT_TRUST_PROXY` | `false` | the client's address from `X-Forwarded-For` |
+| `CHAT_TRUST_PROXY` | `0` | the proxies the plugin is behind, whose addresses in `X-Forwarded-For` are trusted, counted from the right; `true` is `1`, `false` is `0` |
 | `CHAT_FRAME_ANCESTORS` | none | origins, comma-separated, besides gosidian's public address that may frame the bots' pages: gosidian reached at another address (a tunnel, a second name) |
 | `CHAT_IMAGE_MAX_BYTES` | `10485760` | the bytes of one image of an answer |
 | `CHAT_IMAGES_MAX_BYTES` | `268435456` | the images kept in memory, all together; the oldest go first |
@@ -170,6 +183,9 @@ the plugin's address it can.
 
 ## Security
 
+- The tools `chat_configure`, `chat_remove` and `chat_bots` are gosidian's
+  alone (`internal` in the manifest, gosidian 2.148 or later): no agent is
+  offered them, wherever the plugin is exposed.
 - The plugin holds only the bots' run tokens: each starts its bot's
   pipeline, nothing else.
 - A client chooses among the scopes the bot opens; it never sends a filter.

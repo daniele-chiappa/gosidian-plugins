@@ -87,14 +87,23 @@ func fakeMCP() int {
 			switch {
 			case p.Name == "get_training_context":
 				days, _ := p.Arguments["days"].(float64)
-				sc := map[string]any{"days": []any{
+				rows := []any{
 					map[string]any{"date": "2026-11-27", "sleepMinutes": 450, "sleepScore": 80, "readiness": 80, "restingHr": 61,
 						"sleepHrv": 70, "steps": 8000, "stress": 30},
 					map[string]any{"date": "2026-12-01", "sleepMinutes": 420, "sleepScore": 75, "readiness": 70, "restingHr": 62,
 						"sleepHrv": 60, "steps": 5000, "stress": 35},
 					map[string]any{"date": "2026-12-03", "steps": 12922, "stress": 27, "trainingLoad": 41.6, "sleepMinutes": nil},
 					map[string]any{"date": "2026-12-04", "restingHr": 58, "rhrBaseline": 60.4, "sleepHrv": 79, "hrvBaseline": 70,
-						"readiness": 96, "sleepMinutes": 497, "sleepScore": 93, "deepMinutes": 85, "remMinutes": 135, "steps": nil}},
+						"readiness": 96, "sleepMinutes": 497, "sleepScore": 93, "deepMinutes": 85, "remMinutes": 135, "steps": nil}}
+				if fakeZeros() {
+					rows = append([]any{
+						map[string]any{"date": "2026-11-24", "readiness": 0, "restingHr": 0, "rhrBaseline": 0, "sleepHrv": 0, "hrvBaseline": 0,
+							"steps": 0, "stress": 0, "trainingLoad": 0, "sleepMinutes": 0, "sleepScore": 0, "deepMinutes": 0, "remMinutes": 0},
+						map[string]any{"date": "2026-11-25", "steps": 0, "stress": 20, "trainingLoad": 0, "sleepMinutes": 400, "sleepScore": 0,
+							"deepMinutes": 60, "remMinutes": 0},
+						map[string]any{"date": "2026-11-26", "steps": 0, "trainingLoad": 12}}, rows...)
+				}
+				sc := map[string]any{"days": rows,
 					"workouts": []any{map[string]any{"workoutId": "w1", "type": "pool_swimming", "date": "2026-12-03",
 						"startTime": "2026-12-03T18:30:00+01:00", "elapsedSeconds": 3000, "movingSeconds": 2700, "distanceMeters": 1500, "avgHr": 121}},
 					"window": days, "scope": map[string]any{"mode": "full-readonly", "grants": 0},
@@ -324,6 +333,15 @@ func answerSC(answer func(any), sc map[string]any) {
 	answer(map[string]any{"content": []any{map[string]any{"type": "text", "text": string(b)}}, "structuredContent": sc, "isError": false})
 }
 
+// fakeZeros says the library has the days of the zeros, with a file zeros:
+// 24 November, the watch in a drawer and the phone's summary all zeros; 25
+// November, 14 hours worn in bed, 0 steps for true; 26 November, 5 hours
+// worn, its 0 steps no measure.
+func fakeZeros() bool {
+	_, err := os.Stat(filepath.Join(os.Getenv("ZEPPBRIDGE_DATA_DIR"), "zeros"))
+	return err == nil
+}
+
 // fakeHeartRate is a sample a minute while the watch was worn, the newest
 // first as ZeppBridge gives them: in Rome 20 hours on 27 November, 16 on
 // 1 December, 5 on 3 December (a partial day) and the night of 4 December.
@@ -334,6 +352,10 @@ func fakeHeartRate() []any {
 		for i := 0; i < minutes; i++ {
 			ts = append(ts, t0.Add(time.Duration(i)*time.Minute))
 		}
+	}
+	if fakeZeros() {
+		add("2026-11-24T23:00:00Z", 14*60)
+		add("2026-11-26T08:00:00Z", 5*60)
 	}
 	add("2026-11-26T23:00:00Z", 20*60)
 	add("2026-11-30T23:00:00Z", 16*60)

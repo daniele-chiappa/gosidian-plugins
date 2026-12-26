@@ -4,6 +4,25 @@ The changes of the `office` plugin, newest first. A tag `office/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-office:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.2] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Fixed
+- **Emptying a guide, model, effort or executor a role has from its
+  profile** left the field empty, as if the role had none, and changed
+  nothing: an empty field takes the role's own away, and the profile's
+  holds. The value now comes back in the field at once, and a message under
+  it says which profile it is in, to change it there or to write another
+  for the role; a screen reader hears it, and finds it as the field's
+  description. Emptying one the role wrote over its profile's still gives
+  the profile's back, and says so too.
+- **Choosing the executor's default access, or every plugin of the
+  project, over the access or the tools of a role's profile** looked as if
+  it changed the role, and changed nothing. The profile's choice now comes
+  back at once, with the same message beside it. None and a list of tools,
+  or another access, are the role's own as before.
+
 ## [0.2.1] — 2026-12-26
 
 The manifest is the same but for the version.

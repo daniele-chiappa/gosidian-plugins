@@ -4,7 +4,26 @@ The changes of the `pi` plugin, newest first. A tag `pi/vX.Y.Z` publishes
 `ghcr.io/daniele-chiappa/gosidian-pi:X.Y.Z`, and its release notes are its
 section here.
 
-## [Unreleased]
+## [0.5.0] — 2026-12-26
+
+The manifest is the same but for the version.
+
+### Security
+- **A repository's `url` with a password or a token in it is refused**
+  (`https://user:password@…`, a token as the user name of an `https://`
+  one, `ssh://git:password@…`): git wrote it in the repository's
+  configuration, which the agent reads. A step on that repository fails
+  before anything runs, with an error that says what to do and does not
+  repeat the credentials; the plugin says it at its start too, and the
+  other steps run. **If a preset has one, move that repository to SSH**,
+  with a deploy key in `key_file` and the host's keys in `known_hosts`,
+  and change the password or the token. `git@host:…` and
+  `ssh://git@host/…` are as before. The same holds for `pr.api`, whose
+  token goes in `pr.token_file`.
+
+### Changed
+- The README says which tokens are not counted: those of an answer cut
+  short, when the provider tells them only at the end.
 
 ## [0.4.10] — 2026-12-26
 

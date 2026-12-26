@@ -707,7 +707,7 @@ export const usageSchema = {
   additionalProperties: false,
   properties: {
     max_age: { type: "integer", minimum: 0, maximum: 86400, default: 300, description: "Seconds: older values are read again with a request of one token (a cheap model)" },
-    steps: { type: "integer", minimum: 0, maximum: 1000, default: 20, description: "How many of the last steps to give, newest first" },
+    steps: { type: "integer", minimum: 0, maximum: 1000, default: 20, description: "How many of the project's last steps to give, newest first" },
     since: { type: "string", description: "Only the steps that ended after this time (RFC 3339, 2026-10-16T07:00:00Z)" },
   },
 };
@@ -738,10 +738,10 @@ const stepOut = {
 
 export const usageOutput = {
   ...subscriptionOut,
-  description: "The subscription's limits (session and week, used and left in percent, when they reset) and the last steps",
+  description: "The subscription's limits (session and week, used and left in percent, when they reset) and the project's last steps",
   properties: {
     ...subscriptionOut.properties,
     min_left_percent: { type: "object", properties: { session: { type: "number" }, week: { type: "number" } }, description: "The preset's share of the session and of the week the pipelines leave free" },
-    steps: { type: "array", items: stepOut, description: "The last steps, newest first: a failed one has error" },
+    steps: { type: "array", items: stepOut, description: "The project's last steps, newest first: a failed one has error" },
   },
 };
