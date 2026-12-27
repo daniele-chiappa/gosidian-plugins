@@ -5,6 +5,23 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.2.0] — 2026-12-27
+
+A document converted in the browser, for gosidian 2.199.0 or later. Without
+`CONVERT_PUBLIC_URL` nothing changes: the manifest is the same but for the
+version, and any gosidian that took 0.1.6 takes it.
+
+### Added
+- **A page that converts a document in the browser, before the upload**
+  ([README](README.md#in-the-browser-before-the-upload)): docling.rs-wasm
+  2.89.1, the version of the image's engine, checked against its hash, in a
+  worker with a limit on size and time. PDFs with text (their text only),
+  docx, xlsx and pptx; a scan is sent to the server's conversion. Off until
+  `CONVERT_PUBLIC_URL` and `CONVERT_FRAME_ANCESTORS` are set, and then the
+  manifest has an app of the bridge `convert/1`, which a gosidian before
+  2.199.0 refuses: update gosidian first. The image grows by about 14 MB to
+  download.
+
 ## [0.1.6] — 2026-12-18
 
 The image built again with Debian's security fixes; nothing changes in the

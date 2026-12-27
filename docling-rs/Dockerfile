@@ -10,6 +10,26 @@ USER root
 RUN rm -rf /app/.models/asr /app/.models/chunk \
  && /usr/local/bin/docling-rs --version
 
+# The page that converts in the browser (browser.py): its files, and
+# docling.rs compiled to WebAssembly from npm, by version and hash, the same
+# version as the binary above so that both read a document the same way.
+# Each file compressed once, here.
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS page
+ARG WASM_VERSION=2.89.1
+ARG WASM_SHA512=beea12b16cac9c44d01d41a133ed4c2a532b18049d82a3417c1698809fd29b18c1d598ebb8dd6ef1b1018fb604831e31ce5dd651dc0cb5123ab2b33ef2dee71e
+COPY browser/ /page/
+COPY scripts/pack.mjs /tmp/pack.mjs
+RUN wget -q -O /tmp/wasm.tgz "https://registry.npmjs.org/docling.rs-wasm/-/docling.rs-wasm-${WASM_VERSION}.tgz" \
+ && echo "${WASM_SHA512}  /tmp/wasm.tgz" | sha512sum -c - \
+ && mkdir -p /tmp/wasm "/page/engine-${WASM_VERSION}" /page/licenses \
+ && tar -xzf /tmp/wasm.tgz -C /tmp/wasm \
+ && cp /tmp/wasm/package/web/docling_wasm.js /tmp/wasm/package/web/docling_wasm_bg.wasm "/page/engine-${WASM_VERSION}/" \
+ && cp /tmp/wasm/package/LICENSE /page/licenses/docling.rs-MIT.txt \
+ && cp /tmp/wasm/package/LICENSE-adobe-glyph-list.txt /page/licenses/adobe-glyph-list.txt \
+ && rm -f /page/*.test.js \
+ && node /tmp/pack.mjs /page \
+ && chmod -R a+rX /page
+
 FROM python:3.12-slim
 
 ENV PIP_NO_CACHE_DIR=1 \
@@ -50,7 +70,8 @@ COPY --from=engine /app/.models /models
 # The licenses of what the image holds (THIRD_PARTY_NOTICES.md).
 COPY licenses/ THIRD_PARTY_NOTICES.md /licenses/
 
-COPY server.py /app/server.py
+COPY server.py browser.py /app/
+COPY --from=page /page /app/browser
 ARG VERSION=dev
 ARG REVISION=
 ENV PLUGIN_VERSION=${VERSION}

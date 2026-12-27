@@ -39,6 +39,9 @@ CONVERT_TIMEOUT        seconds docling-rs may take on a document, default 900
 DOCLING_RS_BIN         the binary, default docling-rs on the PATH
 PORT                   default 8000
 
+browser.py has those of the page that converts in the browser, off until
+CONVERT_PUBLIC_URL says where the browsers reach it.
+
 docling-rs reads its own settings from the environment too (the models'
 folder DOCLING_RS_MODELS_DIR, the threads): the image sets them.
 """
@@ -75,7 +78,9 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.1.6")
+import browser
+
+VERSION = os.environ.get("PLUGIN_VERSION", "0.2.0")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("CONVERT_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("CONVERT_MAX_REF_BYTES", str(512 << 20)))
@@ -84,6 +89,7 @@ WORKERS = max(1, int(os.environ.get("CONVERT_WORKERS", "1")))
 TIMEOUT = int(os.environ.get("CONVERT_TIMEOUT", "900"))
 BINARY = os.environ.get("DOCLING_RS_BIN") or shutil.which("docling-rs") or "docling-rs"
 PORT = int(os.environ.get("PORT", "8000"))
+BROWSER = browser.Settings(os.environ)
 
 log = logging.getLogger("gosidian-docling-rs")
 
@@ -184,6 +190,8 @@ MANIFEST = {
     # It fetches the files it is handed from gosidian, nothing else.
     "permissions": {"files": True, "network": ["gosidian"]},
 }
+if BROWSER.on:
+    MANIFEST["apps"] = [browser.app(BROWSER)]
 
 # The convert tool as gosidian calls it: file says where to fetch the
 # document (url), or carries it (data).
@@ -805,13 +813,15 @@ async def health(_request):
 
 
 class BearerAuth:
-    """Wants the token on everything but /health."""
+    """Wants the token on everything but /health and the page's files, which
+    a browser asks for and which hold nothing of anyone's."""
 
     def __init__(self, inner, token: str):
         self.inner, self.token = inner, token
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and self.token and scope.get("path") != "/health":
+        path = scope.get("path", "")
+        if scope["type"] == "http" and self.token and path != "/health" and not (BROWSER.on and path.startswith("/browser/")):
             got = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
             if not hmac.compare_digest(got.encode(), f"Bearer {self.token}".encode()):
                 await PlainTextResponse("unauthorized", status_code=401)(scope, receive, send)
@@ -829,7 +839,10 @@ async def lifespan(_app):
 
 
 asgi = BearerAuth(
-    Starlette(routes=[Route("/health", health), Route("/mcp", endpoint=MCPEndpoint())], lifespan=lifespan),
+    Starlette(
+        routes=[Route("/health", health), Route("/mcp", endpoint=MCPEndpoint()), *(browser.routes(BROWSER) if BROWSER.on else [])],
+        lifespan=lifespan,
+    ),
     TOKEN,
 )
 

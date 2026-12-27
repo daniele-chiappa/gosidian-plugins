@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Compile
-        run: docker run --rm -v "$PWD/docling-rs:/src:ro" python:3.12-slim python -X pycache_prefix=/tmp -m py_compile /src/server.py /src/test_convert.py
+        run: docker run --rm -v "$PWD/docling-rs:/src:ro" python:3.12-slim python -X pycache_prefix=/tmp -m py_compile /src/server.py /src/browser.py /src/test_convert.py /src/test_browser.py
 
       - name: Test against a stand-in for docling-rs
         run: sh docling-rs/scripts/test.sh

@@ -1,7 +1,7 @@
 # Third-party notices: gosidian-docling-rs
 
-The plugin's own code (`server.py`, its tests, the Dockerfile) is
-MIT-licensed (the `LICENSE` at the root of this repository). Its image
+The plugin's own code (`server.py`, `browser.py`, `browser/`, their tests,
+the Dockerfile) is MIT-licensed (the `LICENSE` at the root of this repository). Its image
 holds the works of others, unmodified, under their own licenses; the texts
 this folder adds are in the image under `/licenses`.
 
@@ -19,6 +19,12 @@ glyph names of PDF fonts: the Adobe Glyph List and the ITC Zapf Dingbats
 Glyph List (BSD-3-Clause, Adobe Systems Incorporated), and tables derived
 from the Adobe Core 14 AFM files. Their notices, as docling.rs ships them,
 are in `/licenses/adobe-glyph-list.txt`.
+
+The page `/browser/` serves the same docling.rs compiled to WebAssembly,
+the files `docling_wasm.js` and `docling_wasm_bg.wasm` of the npm package
+[docling.rs-wasm](https://www.npmjs.com/package/docling.rs-wasm) 2.89.1
+(MIT), with the same data from Adobe. Its license and notice are served
+beside it, `/browser/licenses/`, and linked from `/browser/about`.
 
 ## The models
 

@@ -84,12 +84,52 @@ the document: its memory goes back, and a document that breaks the reader
 breaks nothing else. Nothing is fetched at run time but the document, from
 gosidian.
 
+## In the browser, before the upload
+
+The image also serves a page that converts a document inside the reader's
+browser, with docling.rs compiled to WebAssembly (the npm package
+`docling.rs-wasm`, at the version of the image's own engine). gosidian
+frames it out of sight when somebody makes a note from a document: the file
+goes from gosidian's window to the page's, a worker converts it, and the
+markdown and the pictures go back to the window, which uploads them when the
+reader creates the note. The document never comes to the plugin. It needs
+gosidian 2.199.0 or later, whose bridge `convert/1` it speaks, and it is
+off until `CONVERT_PUBLIC_URL` says where the browsers reach the plugin:
+
+```yaml
+    environment:
+      CONVERT_PUBLIC_URL: https://docling-rs.example.com
+      CONVERT_FRAME_ANCESTORS: https://vault.example.com
+```
+
+Turning it on, or changing its address, changes the manifest: accept it
+again in gosidian. `/browser/` answers without the bearer token, as any
+page a browser loads; it is made of the page's own files and nothing else.
+Everything else keeps asking for the token.
+
+It takes `docx`, `xlsx`, `pptx` and PDFs that hold text. The models stay on
+the server, and what they do stays with them:
+
+- **Office documents** come out as `docling-rs.convert` gives them, but for
+  the charts and metafiles, which have no picture in the browser: the page
+  counts what is missing.
+- **A PDF** gives its text and nothing else: no heading, table or picture.
+- **A scan** is refused, and a PDF with some scanned pages says which: the
+  reader is sent to the server's conversion.
+
+On 67 office documents of docling.rs's own tests and of ours the words were
+the server's (median F1 1.00); on 28 text PDFs too (0.99), without their
+structure. The module is 16 MB, 3.3 MB on the way with brotli, loaded with
+the first document and kept by the browser; most documents take less than
+half a second, 1,900 pages of PDF about half a minute, and up to 700 MB of
+memory for the largest we tried (a Word file of 59 MB).
+
 ## Running it
 
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.1.6
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.2.0
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true
@@ -115,6 +155,11 @@ timeout = "30m"
 | `CONVERT_MAX_PAGES` | 200 | the most pages of a PDF converted |
 | `CONVERT_WORKERS` | 1 | conversions at once |
 | `CONVERT_TIMEOUT` | 900 | seconds docling-rs may take on a document |
+| `CONVERT_PUBLIC_URL` | none | the address the browsers reach the plugin at: turns the page of the browser's conversion on |
+| `CONVERT_ALT_URLS` | none | other addresses of it, comma-separated, at most 4: gosidian takes the one of the host it is opened on |
+| `CONVERT_FRAME_ANCESTORS` | none | gosidian's origins, comma-separated, the only pages that may frame it; required with `CONVERT_PUBLIC_URL` |
+| `CONVERT_BROWSER_MAX_BYTES` | 50 MiB | the largest document the browser converts |
+| `CONVERT_BROWSER_TIMEOUT` | 120 | seconds the browser may take on a document |
 | `PORT` | 8000 | |
 
 docling-rs reads its own variables too (its README lists them): the image
@@ -122,10 +167,11 @@ sets the models' folder and the fonts.
 
 ## Tests
 
-`sh scripts/test.sh` runs `test_convert.py` in `python:3.12-slim` with the
-server's packages: a stand-in made by the tests answers as docling-rs does,
-with documents built with docling-core, so they need neither the binary nor
-the models.
+`sh scripts/test.sh` runs `test_browser.py`, the page's
+`browser/convert.test.js` in Node, and `test_convert.py` in
+`python:3.12-slim` with the server's packages: a stand-in made by the tests
+answers as docling-rs does, with documents built with docling-core, so they
+need neither the binary nor the models.
 
 ## Licenses
 
