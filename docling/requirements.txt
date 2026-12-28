@@ -6,7 +6,7 @@ docling==2.150.1
 # PYPI_NEWER in the Dockerfile.
 pillow==13.0.0
 docling-core==2.107.1
-docling-parse==7.26.0
+docling-parse==7.28.0
 docling-ibm-models==4.0.5
 # transformers, which docling's models run on, past GHSA-p9cj-vqc4-6qf6 (its
 # serve command, which the plugin never runs, loads any model a client
