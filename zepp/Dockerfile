@@ -4,7 +4,7 @@
 # is TypeScript, built here with Vite (its tests run first); ZeppBridge's
 # two programs come from its release, checked against their SHA-256. They
 # are built for x86-64 with glibc: the image is amd64 only.
-FROM --platform=$BUILDPLATFORM node:24.22.3-alpine AS page
+FROM --platform=$BUILDPLATFORM node:24.23.0-alpine AS page
 WORKDIR /w
 COPY web/package.json web/package-lock.json ./
 # No install scripts: none of the page's packages needs one.
