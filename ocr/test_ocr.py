@@ -104,6 +104,7 @@ class Fake:
     key = "k"
     mode = "ok"  # "nospecial": the layout without its tokens, as llama-server without --special
     requests = 0
+    held = threading.Event()  # what "slow" answers wait for
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -135,6 +136,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Fake.requests += 1
+        if Fake.mode == "slow":
+            Fake.held.wait(60)
         texts, image = [], None
         for m in body["messages"]:
             parts = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
@@ -328,13 +331,74 @@ class ConvertTest(Base):
     def test_a_kind_it_does_not_read(self):
         self.assertIn("the OCR plugin reads", self.error("convert", {"file": as_file("notes.docx", b"PK")}))
 
+    def test_a_file_that_does_not_open_says_why(self):
+        whole = tiny_pdf(["Ten words of text on the first page of this file"])
+        # The dictionary of an encrypted PDF whose password is not the empty
+        # one: PDFium asks for it before it reads anything else.
+        locked = whole.replace(b"/Root 1 0 R", b"/Root 1 0 R /ID [<%s> <%s>] /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <%s> /U <%s> >>"
+                               % (b"11" * 16, b"11" * 16, b"22" * 32, b"33" * 32))
+        lost = tiny_pdf(["one", "two"]).replace(b"/Kids [5 0 R", b"/Kids [1 0 R")
+        photo = io.BytesIO()
+        draw("one").save(photo, format="JPEG")
+        for name, data, want in (
+            ("locked.pdf", locked, "locked.pdf: the PDF asks for a password"),
+            ("cut.pdf", whole[:60], "cut.pdf: the PDF is damaged or cut short"),
+            ("page.pdf", b"<html><body>Session expired</body></html>", "page.pdf: not a PDF"),
+            ("lost.pdf", lost, "lost.pdf: page 1 of the PDF is damaged"),
+            ("cut.jpg", photo.getvalue()[:9000], "cut.jpg: page 1 of the image is damaged or cut short"),
+        ):
+            with self.subTest(name):
+                self.assertIn(want, self.error("convert", {"file": as_file(name, data)}))
+
     def test_settings_out_of_the_schema(self):
         self.assertIn("Input validation error", anyio.run(server.on_call_tool, None, _Params("convert", {"file": as_file("p.png", b"x"), "dpi": 1000})).content[0].text)
+
+
+class _Leaver:
+    """The request of who goes away after some looks at it."""
+
+    def __init__(self, looks: int):
+        self.looks = looks
+        self.request = self
+
+    async def is_disconnected(self) -> bool:
+        self.looks -= 1
+        return self.looks < 0
 
 
 class _Params:
     def __init__(self, name, arguments):
         self.name, self.arguments = name, arguments
+
+
+class LeaveTest(Base):
+    def test_who_goes_away_leaves_no_work(self):
+        # The model's server holds every answer: without the stop the call
+        # would last as long.
+        Fake.mode = "slow"
+        self.addCleanup(Fake.held.set)
+        Fake.held.clear()
+        before = set(pathlib.Path(tempfile.gettempdir()).glob("ocr-*"))
+        args = _Params("convert", {"file": as_file("page.png", png(draw("one")))})
+
+        async def leave():
+            with anyio.fail_after(20):
+                return await server.on_call_tool(_Leaver(1), args)
+
+        r = anyio.run(leave)
+        self.assertTrue(r.is_error)
+        self.assertIn("went away", r.content[0].text)
+        self.assertEqual(Fake.requests, 1)
+        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).glob("ocr-*")), before)
+        self.assertEqual(server._slots.value, server.WORKERS)
+
+    def test_who_waits_gets_the_answer(self):
+        args = _Params("convert", {"file": as_file("page.png", png(draw("one")))})
+        r = anyio.run(server.on_call_tool, _Leaver(1000), args)
+        self.assertFalse(r.is_error, r.content[0].text)
+        self.assertIn("Pump maintenance", r.structured_content["markdown"])
+        r = anyio.run(server.on_call_tool, _Leaver(1000), _Params("convert", {"file": as_file("page.png", b"no image")}))
+        self.assertIn("page.png: not an image", r.content[0].text)
 
 
 class InspectTest(Base):
@@ -420,6 +484,23 @@ class MarkdownTest(unittest.TestCase):
         ]
         self.assertEqual(server.pair_captions(blocks), {1: [2]})
 
+    def test_a_form_is_drawn_with_what_was_filled_in(self):
+        look = "0 0 200 100 re f"
+        pdf = tiny_pdf(["Name"]).replace(b"/Contents 4 0 R", b"/Contents 4 0 R /Annots [6 0 R]").replace(b"/Pages 2 0 R", b"/Pages 2 0 R /AcroForm << /Fields [6 0 R] >>")
+        # The two objects of the field go before the table of the offsets,
+        # which PDFium builds again when it is wrong.
+        pdf = pdf.replace(b"xref\n0 6", (
+            "6 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Rosa) /F 4 /P 5 0 R /Rect [100 400 300 500] /AP << /N 7 0 R >> >>\nendobj\n"
+            f"7 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 200 100] /Length {len(look)} >>\nstream\n{look}\nendstream\nendobj\n"
+            "xref\n0 6").encode())
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "form.pdf"
+            path.write_bytes(pdf)
+            got = server.render(path, "pdf", [1], 72)[0]
+        self.assertEqual(got.size, (612, 792))
+        self.assertEqual(got.getpixel((200, 792 - 450)), (0, 0, 0))
+        self.assertEqual(got.getpixel((400, 792 - 450)), (255, 255, 255))
+
     def test_an_image_is_read_as_it_looks(self):
         def saved(img: Image.Image, name: str, **kw) -> Image.Image:
             with tempfile.TemporaryDirectory() as d:
@@ -453,6 +534,13 @@ class MarkdownTest(unittest.TestCase):
             near(got.getpixel((20, 20)), (0x18,) * 3)
             near(got.getpixel((200, 100)), (0xF0,) * 3)
             self.assertFalse(server.blank(got))
+        # The same of 32 bits, whole or real, whatever its white is.
+        for mode, white in (("F", 1.0), ("F", 255.0), ("F", 65535.0), ("I", 65535)):
+            img = Image.new(mode, (300, 200), white)
+            img.paste(Image.new(mode, (60, 60), type(white)(white * 0.1)), (0, 0))
+            got = saved(img, "a.tif")
+            near(got.getpixel((20, 20)), (25,) * 3)
+            near(got.getpixel((200, 100)), (255,) * 3)
         # The others, as before.
         img = Image.new("L", (300, 200), 255)
         img.paste(0, (0, 0, 60, 60))

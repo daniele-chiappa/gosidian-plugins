@@ -4,6 +4,49 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.5.14] — 2026-12-28
+
+The manifest is the same but for the version.
+
+### Fixed
+- **A document that does not open says why**: one that asks for a password,
+  one damaged or cut short and one that is not what its name says gave
+  docling's «could not load document with hash …», or the LibreOffice
+  command it had run.
+- **`max_pages` converts the first pages**, sheets or slides: a document
+  with more failed. Without it, one past `DOCLING_MAX_PAGES` still fails,
+  and says what to do.
+- **A PDF form comes with what was filled in**: docling reads the pages
+  without their fields, and the values were lost without a word. They come
+  where the page shows them; a PDF without values goes to docling as it is.
+- **A PDF page too large to be drawn fails alone**, with its size and what
+  to do: one of 5 x 5 m took the memory of the container, and every
+  document in flight with it. The limit is docling's own on a photo, 89
+  million pixels: at `images_scale` 2 a square of 1.7 m.
+- **A Word document with tracked changes is read as if they were
+  accepted**: a text moved to another place was lost without a word, a
+  deleted row or paragraph mark stayed, and through PDF what was deleted
+  came back beside what took its place. Only `office: pdf` on a doc, an
+  odt or an rtf still prints them. A document without changes is not
+  touched.
+- **A damaged doc, xls or ppt fails**: LibreOffice read one cut short, or
+  one that was no document at all, as plain text, and pages of its bytes
+  came back as the markdown.
+- **A web page saved as a doc is read**, as many programs export to Word:
+  plain HTML failed, and the «single file web page» (MHTML, a doc's or an
+  xls's) came back as the raw text of a mail.
+- **A document LibreOffice reads may have a name as long as a file's can
+  be**: its copy's was one byte too long, and it failed.
+- **A conversion stops when who asked for it goes away**, a run canceled
+  or a node whose time is over: a long PDF went on to its last page,
+  minutes later, and the documents after it waited for nobody. With
+  `DOCLING_WORKERS` over 1 the document at work still ends by itself; one
+  that waits, and LibreOffice, stop.
+- **A workbook whose formulas have no values is counted first**, by
+  LibreOffice: one a program wrote and no spreadsheet opened since came
+  with its totals empty, without a word. Any other goes to docling as it
+  is.
+
 ## [0.5.13] — 2026-12-26
 
 The manifest is the same but for the version.

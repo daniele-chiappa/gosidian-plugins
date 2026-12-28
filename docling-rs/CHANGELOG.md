@@ -5,6 +5,55 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.3.0] — 2026-12-28
+
+docling.rs 2.117.3 in place of 2.89.1, on the server and in the browser.
+The models are the same files, the settings the same, and the manifest too
+but for the versions: any gosidian that took 0.2.0 takes it.
+
+### Changed
+- **docling.rs** 2.89.1 → 2.117.3. Of the 41 pages and
+  documents of our benchmark 37 come out the same to the letter, and no
+  score is lower; of 380 documents of docling.rs's own tests 358 are the
+  same, and of the others nearly all are better:
+  - tables of figures that a PDF gave as loose text are tables, its links
+    are links, and Chinese, Japanese and Korean fonts that name Adobe's
+    encodings are read;
+  - the hidden text of a `.doc` stays out;
+  - a SmartArt without its cached drawing, and the formulas of an `.odt`,
+    give their text.
+  - an amount of a spreadsheet comes with its format, `1,250.50 €` where it
+    was `1250.5`, with the comma for thousands and the point for decimals.
+
+  Time and memory are the same.
+- **docling.rs-wasm** 2.89.1 → 2.117.3, the same version. The module is 18
+  MB, 3.7 MB on the way with brotli (16 and 3.3 before). A PDF still gives
+  its text alone.
+
+### Fixed
+- **A ppt and an odp keep their text**: read slide by slide, the default,
+  they came back empty without a word, because the engine gives them no
+  slides to go by. Their text and notes now come one after the other,
+  without a section per slide.
+- **An Office document under another kind's name is read**: a workbook
+  named `.docx` came back empty without a word.
+- **A document whose name is as long as a file's can be is converted**: the
+  engine failed on the name.
+- **An error says the reason alone**: the engine's came after a temporary
+  folder and its progress, and a document the system stopped for the memory
+  it took said only «exit -9».
+- **A conversion stops when who asked for it goes away**, a run canceled
+  or a node whose time is over: it went on to the last page, and the
+  documents after it waited for nobody.
+- The notice of Adobe's tables for Chinese, Japanese and Korean fonts,
+  which docling.rs has compiled in, is in the image
+  (`/licenses/adobe-cid-resources.txt`): earlier images left it out.
+
+### Security
+- docling.rs reads spreadsheets with **calamine** 0.39 (RUSTSEC-2026-0628:
+  a crafted `.xls`, `.xlsb` or `.ods`), and limits what a crafted PDF,
+  Office file or EPUB can make it hold in memory.
+
 ## [0.2.0] — 2026-12-27
 
 A document converted in the browser, for gosidian 2.199.0 or later. Without

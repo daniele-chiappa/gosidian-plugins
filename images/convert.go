@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -140,6 +142,11 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 	if hd.pages > 1 && vaultTakes(in) {
 		return keep("an animation: its frames are kept as they are")
 	}
+	// vipsheader sees one page in an animated PNG. oxipng, on the file as it
+	// is, keeps its frames; cwebp and vips read the first alone.
+	if in == "png" && animatedPNG(data) && (o.Format == FormatWebP || hd.orientation != 1 || o.MaxSide > 0 && max(w, h) > o.MaxSide) {
+		return keep("an animation: its frames are kept as they are")
+	}
 	// A few kilobytes can say 30000×30000: oxipng and cwebp would hold
 	// gigabytes for it, once for each worker. The header says the size
 	// before any program decodes a pixel.
@@ -183,7 +190,7 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 	sample := hd.format
 	if o.MaxSide > 0 && max(w, h) > o.MaxSide {
 		scaled := filepath.Join(dir, "scaled.png")
-		if err := c.run(ctx, "vips", "thumbnail", src, scaled, strconv.Itoa(o.MaxSide), "--size", "down"); err != nil {
+		if err := c.run(ctx, "vips", "thumbnail", src, scaled, strconv.Itoa(o.MaxSide), "--size", "down", "--fail-on", "truncated"); err != nil {
 			return nil, res, err
 		}
 		src, res.Scaled = scaled, true
@@ -199,7 +206,7 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 		// turning moves pixels, it loses none, and vips writes orientation
 		// 1 in the metadata it keeps.
 		turned := filepath.Join(dir, "turned.png")
-		if err := c.run(ctx, "vips", "autorot", src, turned); err != nil {
+		if err := c.run(ctx, "vips", "autorot", whole(src), turned); err != nil {
 			return nil, res, err
 		}
 		src = turned
@@ -218,7 +225,7 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 		png := src
 		if !strings.HasSuffix(src, ".png") {
 			png = filepath.Join(dir, "decoded.png")
-			if err := c.run(ctx, "vips", "copy", src, png); err != nil {
+			if err := c.run(ctx, "vips", "copy", whole(src), png); err != nil {
 				return nil, res, err
 			}
 		}
@@ -230,12 +237,13 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 			return nil, res, err
 		}
 	case FormatWebP:
-		// cwebp reads PNG, JPEG and WebP: a GIF, or a TIFF (Alpine's cwebp
-		// is built without libtiff), is decoded to a PNG first.
+		// cwebp reads PNG, JPEG and WebP: a GIF, a TIFF (Alpine's cwebp is
+		// built without libtiff) or a JPEG in CMYK, as print shops make
+		// them, is decoded to a PNG first.
 		webpIn := src
-		if ext := filepath.Ext(src); ext == ".gif" || ext == ".tif" {
+		if ext := filepath.Ext(src); ext == ".gif" || ext == ".tif" || ext == ".jpg" && hd.bands == 4 {
 			webpIn = filepath.Join(dir, "decoded.png")
-			if err := c.run(ctx, "vips", "copy", src, webpIn); err != nil {
+			if err := c.run(ctx, "vips", "copy", whole(src), webpIn); err != nil {
 				return nil, res, err
 			}
 		}
@@ -266,6 +274,7 @@ func (c *Converter) Convert(ctx context.Context, name string, data []byte, o Opt
 type info struct {
 	width, height int
 	format        string // of the samples: uchar (8 bits), ushort (16), float…
+	bands         int    // of a pixel: 3 for RGB, 4 with transparency or for CMYK
 	pages         int    // pages or frames, 1 for most
 	orientation   int    // EXIF's, 1 (as it stands) to 8
 }
@@ -281,7 +290,7 @@ func (c *Converter) header(ctx context.Context, file string) (info, error) {
 	}
 	var hd info
 	line := strings.TrimPrefix(strings.TrimSpace(string(out)), file+": ")
-	if _, err := fmt.Sscanf(line, "%dx%d %s", &hd.width, &hd.height, &hd.format); err != nil || hd.width <= 0 || hd.height <= 0 {
+	if _, err := fmt.Sscanf(line, "%dx%d %s %d", &hd.width, &hd.height, &hd.format, &hd.bands); err != nil || hd.width <= 0 || hd.height <= 0 {
 		return info{}, fmt.Errorf("vipsheader read no size: %q", line)
 	}
 	hd.format = strings.TrimSuffix(hd.format, ",")
@@ -307,18 +316,60 @@ func (c *Converter) field(ctx context.Context, file, name string) int {
 
 func (c *Converter) run(ctx context.Context, name string, args ...string) error {
 	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
-		if len(out) > 0 {
-			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		if s := said(out); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
 		}
 		return toolError(name, err)
 	}
 	return nil
 }
 
+// said is what a program wrote of its failure, on one line and short:
+// libvips warns once for each row it does not find, hundreds of times.
+func said(out []byte) string {
+	var lines []string
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.Contains(line, "VIPS-WARNING") && !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	s := strings.Join(lines, "; ")
+	if len(s) > maxSaid {
+		s = strings.ToValidUTF8(s[:maxSaid], "") + "…"
+	}
+	return s
+}
+
+// maxSaid is the longest a program's own words are in an error, in bytes.
+const maxSaid = 300
+
+// whole names a file to vips so that one cut short (an interrupted copy or
+// download) fails: by default vips fills what is missing with grey and
+// goes on, and the damaged picture would take the original's place. (vips
+// thumbnail opens the file again its own way, and has an option for it.)
+func whole(file string) string { return file + "[fail-on=truncated]" }
+
+// animatedPNG says whether a PNG has frames: an acTL chunk, which comes
+// before its pixels.
+func animatedPNG(data []byte) bool {
+	for p := 8; p+8 <= len(data); {
+		n, typ := binary.BigEndian.Uint32(data[p:]), string(data[p+4:p+8])
+		if typ == "acTL" {
+			return true
+		}
+		if typ == "IDAT" || int64(n) > int64(len(data)-p) {
+			return false
+		}
+		p += 12 + int(n)
+	}
+	return false
+}
+
 func toolError(name string, err error) error {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(ee.Stderr)))
+		err = fmt.Errorf("%w: %s", err, said(ee.Stderr))
 	}
 	return fmt.Errorf("%s: %w", name, err)
 }

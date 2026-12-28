@@ -5,7 +5,7 @@
 
 # docling.rs, by version and digest. Its speech and chunking models go: the
 # plugin converts documents.
-FROM ghcr.io/docling-project/docling-rs:2.89.1@sha256:4803bd0b342c755bd1f5d06627a790033a705ecc68af500f208c59832edd4667 AS engine
+FROM ghcr.io/docling-project/docling-rs:2.117.3@sha256:2622bd6f70a520c9d3a4f646bef2871ade72cff83410a5c64d570478fee24b20 AS engine
 USER root
 RUN rm -rf /app/.models/asr /app/.models/chunk \
  && /usr/local/bin/docling-rs --version
@@ -15,8 +15,8 @@ RUN rm -rf /app/.models/asr /app/.models/chunk \
 # version as the binary above so that both read a document the same way.
 # Each file compressed once, here.
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS page
-ARG WASM_VERSION=2.89.1
-ARG WASM_SHA512=beea12b16cac9c44d01d41a133ed4c2a532b18049d82a3417c1698809fd29b18c1d598ebb8dd6ef1b1018fb604831e31ce5dd651dc0cb5123ab2b33ef2dee71e
+ARG WASM_VERSION=2.117.3
+ARG WASM_SHA512=fd77806ac944225d0faee55c711aff1fd79a91f6f140a3499e85aeadff33e3d4b0502ba9b80d8c4eaf3a163856c19f71b3d61d1014c331117a9b6872700896a1
 COPY browser/ /page/
 COPY scripts/pack.mjs /tmp/pack.mjs
 RUN wget -q -O /tmp/wasm.tgz "https://registry.npmjs.org/docling.rs-wasm/-/docling.rs-wasm-${WASM_VERSION}.tgz" \

@@ -13,7 +13,11 @@ import pathlib
 import stat
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock as mock
+import zipfile
+from types import SimpleNamespace
 
 from PIL import Image
 
@@ -23,6 +27,7 @@ FAKE = os.path.join(WORK, "docling-rs")
 DOC_JSON = os.path.join(WORK, "document.json")
 ARGV = os.path.join(WORK, "argv.json")
 MODE = os.path.join(WORK, "mode")
+PID = os.path.join(WORK, "pid")
 
 # The stand-in: --version, or a conversion that copies the prepared JSON to
 # --output-file and leaves its arguments for the test to read. The file
@@ -40,6 +45,18 @@ if mode == "fail":
     sys.stderr.write("error: the file is not a PDF\\n")
     sys.exit(2)
 out = args[args.index("--output-file") + 1]
+if mode == "slow":
+    import os, time
+    open({PID!r}, "w").write(str(os.getpid()))
+    time.sleep(60)
+if mode == "locked":
+    sys.stderr.write(f"start: {{args[-1]}} (3 pages)\\nerror: {{args[-1]}}: pdf: the PDF is encrypted: a password is required\\n")
+    sys.exit(1)
+if mode == "killed":
+    import os
+    sys.stderr.write(f"start: {{args[-1]}}\\n")
+    sys.stderr.flush()
+    os.kill(os.getpid(), 9)
 if mode == "garbage":
     open(out, "w").write("{{}}")
 else:
@@ -56,6 +73,7 @@ from docling_core.types.doc import (  # noqa: E402
     ContentLayer,
     DocItemLabel,
     DoclingDocument,
+    Formatting,
     ImageRef,
     ProvenanceItem,
     Size,
@@ -128,6 +146,19 @@ class Page(unittest.TestCase):
         self.assertEqual(result["engine"], "docling-rs 9.9.9")
         self.assertIn("| Month", md)
 
+    def test_tabs_before_a_bold_text_make_no_code_block(self):
+        doc = DoclingDocument(name="letter")
+        bold = Formatting(bold=True)
+        doc.add_text(DocItemLabel.TEXT, "The hedge is cut.")
+        doc.add_text(DocItemLabel.TEXT, "\t\tThe head gardener", formatting=bold)
+        line = doc.add_inline_group()
+        doc.add_text(DocItemLabel.TEXT, "\tSigned", parent=line, formatting=bold)
+        doc.add_text(DocItemLabel.TEXT, " in the greenhouse", parent=line)
+        doc.add_code("    prune(hedge)")
+        md = convert("letter.doc", doc)[0]["markdown"]
+        self.assertTrue(md.startswith("The hedge is cut.\n\n**The head gardener**\n\n**Signed** in the greenhouse\n\n"), md)
+        self.assertIn("\n    prune(hedge)\n", md)
+
     def test_the_text_inside_a_picture_comes_under_it(self):
         md = convert("hedge.pdf", page_document())[0]["markdown"]
         at = md.index("fig-1.png")
@@ -151,6 +182,26 @@ class Page(unittest.TestCase):
         got = argv()
         self.assertNotIn("--no-ocr", got)
         self.assertNotIn("--pages", got)  # only a PDF is cut to its first pages
+
+    def test_an_office_document_under_another_kinds_name(self):
+        # docling-rs goes by the name, and finds nothing in a workbook that
+        # calls itself a Word document.
+        def office(folder):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("[Content_Types].xml", "<Types/>")
+                z.writestr(folder + "part.xml", "<x/>")
+            return buf.getvalue()
+
+        for name, folder, want in (("prices.docx", "xl/", "document.xlsx"), ("deck.xlsx", "ppt/", "document.pptx"),
+                                   ("prices.xlsx", "xl/", "prices.xlsx"), ("odd.docx", "other/", "odd.docx")):
+            convert(name, page_document(), data=office(folder))
+            self.assertEqual(os.path.basename(argv()[-1]), want, name)
+
+    def test_a_long_name(self):
+        name = "è" * 125 + "a.pdf"  # 255 bytes, the most a file's name holds
+        self.assertIn("Pruning the hedge", convert(name, page_document())[0]["markdown"])
+        self.assertEqual(os.path.basename(argv()[-1]), "document.pdf")
 
     def test_no_picture_files_when_not_asked(self):
         result, files = convert("hedge.pdf", page_document(), pictures=False)
@@ -223,12 +274,64 @@ class Slides(unittest.TestCase):
         self.assertNotIn("frost", md)
 
 
+    def test_a_video_on_a_slide_is_its_poster(self):
+        """docling.rs since 2.98 writes a slide's video or sound as a track,
+        which the docling-core here does not know."""
+        doc = self.deck()
+        doc.add_picture(image=picture("blue"), prov=prov(2, 40, 200, 400, 400))
+        doc.add_picture(image=picture("green"), prov=prov(2, 40, 420, 400, 480))
+        doc.add_picture(prov=prov(3, 40, 200, 80, 240))  # a sound without an icon
+        prepare(doc)
+        data = doc.export_to_dict()
+        clip, still, sound = data["pictures"]
+        still["self_ref"] = "#/pictures/0"
+        data["pictures"] = [still]
+        data["tracks"] = [
+            {**clip, "self_ref": "#/tracks/0", "label": "track", "video": {"mimetype": "video/mp4", "uri": "ppt/media/media1.mp4"}},
+            {**sound, "self_ref": "#/tracks/1", "label": "track", "audio": {"mimetype": "audio/mpeg", "uri": "ppt/media/media2.mp3"}},
+        ]
+        refs = {"#/pictures/0": "#/tracks/0", "#/pictures/1": "#/pictures/0", "#/pictures/2": "#/tracks/1"}
+        for child in data["body"]["children"]:
+            child["$ref"] = refs.get(child["$ref"], child["$ref"])
+        with open(DOC_JSON, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        slides = {"notes": True, "slide_label": "Slide", "notes_label": "Notes"}
+        result, files = convert("beds.pptx", slides=slides, data=b"x")
+        self.assertRegex(result["markdown"], r"Sow row 2 in April\.\n\n!\[\]\(fig-1\.png\)\n\n!\[\]\(fig-2\.png\)")
+        self.assertEqual([Image.open(io.BytesIO(b)).getpixel((0, 0)) for _, b in files], [(0, 0, 255), (0, 128, 0)])
+        self.assertIn("Sow row 3 in April.", result["markdown"])
+
+    def test_a_deck_without_pages_keeps_its_text(self):
+        # docling-rs gives a ppt and an odp no pages and no provenance.
+        doc = DoclingDocument(name="old")
+        doc.add_title("Quarter results")
+        doc.add_text(DocItemLabel.TEXT, "Goals reached")
+        doc.add_text(DocItemLabel.TEXT, "Slow down here", content_layer=ContentLayer.NOTES)
+        doc.add_title("Second slide")
+        slides = {"notes": True, "slide_label": "Slide", "notes_label": "Notes"}
+        for name in ("old.ppt", "old.odp"):
+            result, _ = convert(name, doc, slides=slides)
+            self.assertEqual(result["markdown"], "# Quarter results\n\nGoals reached\n\nSlow down here\n\n# Second slide\n")
+            self.assertEqual((result["title"], result["pages"]), ("Quarter results", 0))
+        self.assertNotIn("Slow down", convert("old.odp", doc, slides={**slides, "notes": False})[0]["markdown"])
+
+
 class Failures(unittest.TestCase):
     def test_docling_rs_fails(self):
         with self.assertRaises(server.ConvertError) as e:
             convert("broken.pdf", page_document(), mode="fail")
         self.assertIn("exit 2", str(e.exception))
         self.assertIn("the file is not a PDF", str(e.exception))
+
+    def test_the_reason_comes_alone(self):
+        with self.assertRaises(server.ConvertError) as e:
+            convert("hedge.pdf", page_document(), mode="locked")
+        self.assertEqual(str(e.exception), "docling-rs could not convert hedge.pdf (exit 1: pdf: the PDF is encrypted: a password is required)")
+
+    def test_a_document_that_takes_too_much_memory(self):
+        with self.assertRaises(server.ConvertError) as e:
+            convert("wide.png", page_document(), mode="killed")
+        self.assertIn("wide.png: docling-rs was killed at work, most likely for want of memory", str(e.exception))
 
     def test_what_it_wrote_is_no_document(self):
         with self.assertRaises(server.ConvertError) as e:
@@ -269,6 +372,44 @@ class Tool(unittest.TestCase):
         self.assertTrue(result.is_error)
         self.assertIn("docling-rs could not convert hedge.pdf", result.content[0].text)
         self.assertTrue(self.call("convert", {"file": {"name": "movie.mp4", "data": "eA=="}}).is_error)
+
+
+class Leaver:
+    """The request of who goes away once docling-rs is at work."""
+
+    async def is_disconnected(self):
+        return os.path.exists(PID)
+
+
+class Stops(unittest.TestCase):
+    def setUp(self):
+        prepare(page_document(), "slow")
+        if os.path.exists(PID):
+            os.remove(PID)
+
+    def assert_nothing_left(self, before):
+        with open(PID) as f:
+            self.assertFalse(os.path.exists(f"/proc/{f.read()}"), "docling-rs is still at work")
+        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).glob("docling-rs-*")), before)
+
+    def test_who_goes_away_leaves_no_work(self):
+        before = set(pathlib.Path(tempfile.gettempdir()).glob("docling-rs-*"))
+        ctx = SimpleNamespace(request=Leaver())
+        args = SimpleNamespace(name="convert", arguments={"file": {"name": "hedge.pdf", "data": "JVBERi0="}})
+        t = time.monotonic()
+        r = asyncio.run(server.on_call_tool(ctx, args))
+        self.assertLess(time.monotonic() - t, 20)
+        self.assertTrue(r.is_error)
+        self.assertIn("went away", r.content[0].text)
+        self.assert_nothing_left(before)
+        self.assertEqual(server._slots.value, server.WORKERS)
+
+    def test_a_document_past_its_time(self):
+        before = set(pathlib.Path(tempfile.gettempdir()).glob("docling-rs-*"))
+        with mock.patch.object(server, "TIMEOUT", 1):
+            r = asyncio.run(server.call_tool("convert", {"file": {"name": "hedge.pdf", "data": "JVBERi0="}}))
+        self.assertIn("hedge.pdf: docling-rs took more than 1 s", r.content[0].text)
+        self.assert_nothing_left(before)
 
 
 if __name__ == "__main__":

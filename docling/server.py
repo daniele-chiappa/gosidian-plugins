@@ -49,6 +49,9 @@ import base64
 import binascii
 import collections
 import contextlib
+import contextvars
+import ctypes
+import email
 import hashlib
 import hmac
 import html
@@ -63,6 +66,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import unicodedata
 import zipfile
 
@@ -78,7 +82,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.5.13")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.5.14")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("DOCLING_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("DOCLING_MAX_REF_BYTES", str(512 << 20)))
@@ -125,6 +129,10 @@ if SOFFICE:
 WORD = {"doc", "docx", "odt", "rtf"}
 OFFICE_MODES = ("auto", "pdf", "native")
 
+# A file's name holds 255 bytes, and LibreOffice's copy has a longer kind:
+# a document of a longer name goes to it by another.
+NAME_MAX = 200
+
 # office: auto. A figure is a picture of at least FIGURE_MIN_CM on its
 # longer side (an icon in a table is smaller). A Word document goes through
 # PDF when drawings sit over at least DRAWN_SHARE of its figures; a manual
@@ -133,6 +141,12 @@ OFFICE_MODES = ("auto", "pdf", "native")
 FIGURE_MIN_CM = 2.5
 DRAWN_SHARE = 1 / 3
 DOCX_XML_MAX = 64 << 20
+
+# The most pixels of a page docling draws, width by height by images_scale
+# twice, as docling's own limit on a photo: at 2 a square of 1.7 m, where an
+# A0 sheet takes 32 million. A page took 23 MB of memory for each million.
+PAGE_MAX_PIXELS = 89_478_485
+CM_PT = 2.54 / 72
 
 # The text inside a picture of a page comes out under it when it holds at
 # least this many words of two letters or more: a table of pictograms, a
@@ -295,13 +309,65 @@ def converter(ocr: bool, scale: float, backend: str = "pypdfium"):
         return _converters[key]
 
 
+# Set when who asked for the document at work went away (while_asked).
+_left: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("left", default=None)
+
+
+@contextlib.contextmanager
+def stopped_when_left(conv):
+    """Stops the conversion inside it when who asked for it goes away.
+    docling has no call for that, but looks at its document_timeout while it
+    waits for each page: brought to nothing, the document ends there. With
+    more than one worker the converter may be at work on another document
+    too, and runs to its end."""
+    left, done = _left.get(), threading.Event()
+    options = [f.pipeline_options for f in getattr(conv, "format_to_options", {}).values() if hasattr(f.pipeline_options, "document_timeout")]
+    if left is None or WORKERS > 1 or not options:
+        yield
+        return
+    before = [o.document_timeout for o in options]
+    loaded = getattr(conv, "initialized_pipelines", {})
+    known = set(loaded)
+
+    def watch():
+        while not done.wait(0.5):
+            if left.is_set():
+                for o in options:
+                    o.document_timeout = 0.0
+                return
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        done.set()
+        t.join()
+        for o, value in zip(options, before):
+            o.document_timeout = value
+    if left.is_set():
+        # Loaded meanwhile, its models may be under the options changed here.
+        for key in set(loaded) - known:
+            del loaded[key]
+        raise ConvertError("stopped: who asked for it went away")
+
+
 def run_office(cmd: list[str]) -> subprocess.CompletedProcess:
     """Runs LibreOffice's command, in a session of its own: soffice starts
     soffice.bin as its child, and stopping the command alone would leave
     that at work past its time, with the memory it took."""
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True) as p:
+        left, end = _left.get(), time.monotonic() + OFFICE_TIMEOUT
         try:
-            out, err = p.communicate(timeout=OFFICE_TIMEOUT)
+            while True:
+                try:
+                    out, err = p.communicate(timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    if left is not None and left.is_set():
+                        raise ConvertError("stopped: who asked for it went away") from None
+                    if time.monotonic() >= end:
+                        raise
         except BaseException:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(p.pid, signal.SIGKILL)
@@ -314,14 +380,22 @@ def office_convert(path: pathlib.Path, into: str, target: str) -> pathlib.Path:
     docling reads, with LibreOffice, in the folder into."""
     out = pathlib.Path(into) / "office"
     out.mkdir(exist_ok=True)
+    given = path
+    if len(os.fsencode(path.name)) > NAME_MAX:
+        given = out / ("document" + path.suffix)
+        given.unlink(missing_ok=True)
+        os.link(path, given)
     # A profile of its own: two conversions at once do not share one.
     profile = pathlib.Path(into) / "lo-profile"
     try:
-        r = run_office(office_command(path, out, target, profile))
+        r = run_office(office_command(given, out, target, profile))
     except subprocess.TimeoutExpired:
         raise ConvertError(f"{path.name}: LibreOffice took more than {OFFICE_TIMEOUT} s") from None
-    got = out / (path.stem + "." + target)
+    got = out / (given.stem + "." + target)
     if not got.is_file():
+        why = why_not(path.name, path) if path.is_file() else ""
+        if why:
+            raise ConvertError(why)
         limit = f", with at most {OFFICE_MEMORY_MB} MB (DOCLING_OFFICE_MEMORY_MB)" if office_limited() else ""
         raise ConvertError(f"{path.name}: LibreOffice could not turn it into {target} (exit {r.returncode}{limit}: {(r.stderr or r.stdout).strip()[-200:]})")
     return got
@@ -419,6 +493,34 @@ def _paragraph_drawings(p) -> tuple[list[float], bool, bool]:
     return sizes, floating, grouped
 
 
+# A cell with a formula and no value; one whose value is an empty text says
+# so with its type.
+_NO_VALUE = re.compile(rb'<c(?![^>]*\bt="str")(?:\s[^>]*)?>\s*<f(?:\s[^>]*)?(?:/>|>[^<]*</f>)\s*(?:<v\s*/>|<v>\s*</v>)?\s*</c>')
+
+
+def without_values(xlsx: pathlib.Path) -> bool:
+    """Whether a workbook has formulas and not what they give: a program
+    wrote it, and no spreadsheet opened it since. docling reads the values
+    alone, and those cells would come out empty."""
+    try:
+        with zipfile.ZipFile(xlsx) as z:
+            return any(i.filename.startswith("xl/worksheets/") and i.file_size <= DOCX_XML_MAX and _NO_VALUE.search(z.read(i)) for i in z.infolist())
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def counted(path: pathlib.Path, into: str) -> pathlib.Path:
+    """A workbook with its formulas counted by LibreOffice, when it came
+    without their values; path itself otherwise, or when that fails."""
+    if not SOFFICE or not without_values(path):
+        return path
+    try:
+        return office_convert(path, into, "xlsx")
+    except ConvertError as e:
+        log.warning("the formulas of a workbook could not be counted: %s", e)
+        return path
+
+
 def office_drawings(docx) -> tuple[bool, str]:
     """Whether a Word document goes through PDF with office: auto, and why.
     It does when drawings sit over at least a third of its figures: shapes,
@@ -476,23 +578,98 @@ def office_drawings(docx) -> tuple[bool, str]:
     return False, said + ", under a third"
 
 
+# The parts of a Word document whose tracked changes are accepted.
+_CHANGED = re.compile(rb"<w:(?:ins|del|moveFrom|moveTo)[ />]")
+_WORD_PARTS = re.compile(r"word/(?:document|header\d*|footer\d*|footnotes|endnotes)\.xml")
+
+
+def accept_changes(docx: pathlib.Path, into: str) -> pathlib.Path:
+    """A copy, in the folder into, of a Word document with its tracked
+    changes accepted, as whoever wrote it means it to be read; docx itself
+    without any. docling's Word reader leaves out a text moved to another
+    place, and LibreOffice's PDF prints what was deleted beside what took
+    its place."""
+    try:
+        with zipfile.ZipFile(docx) as z:
+            changed = {}
+            for info in z.infolist():
+                if _WORD_PARTS.fullmatch(info.filename) and info.file_size <= DOCX_XML_MAX:
+                    data = z.read(info)
+                    if _CHANGED.search(data):
+                        changed[info.filename] = accepted(data)
+            if not changed:
+                return docx
+            folder = pathlib.Path(into) / "accepted"
+            folder.mkdir(exist_ok=True)
+            with zipfile.ZipFile(folder / docx.name, "w", zipfile.ZIP_DEFLATED) as out:
+                for info in z.infolist():
+                    out.writestr(info.filename, changed.get(info.filename) or z.read(info))
+        return folder / docx.name
+    except Exception as e:  # it goes on as it is
+        log.warning("the tracked changes of %s could not be read: %s", docx.name, type(e).__name__)
+        return docx
+
+
+def accepted(xml: bytes) -> bytes:
+    """A part of a Word document with its insertions and moves in place, its
+    deletions gone: words, a table's rows, and the end of a paragraph, whose
+    text goes on in the next one."""
+    from lxml import etree
+
+    root = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True))
+    w = "{%s}" % etree.QName(root).namespace
+    joined = []
+    for el in list(root.iter(w + "del", w + "moveFrom")):
+        parent = el.getparent()
+        if parent.tag == w + "trPr":
+            row = parent.getparent()
+            table = row.getparent()
+            table.remove(row)
+            if table.find(w + "tr") is None:
+                table.getparent().remove(table)
+        elif parent.tag == w + "rPr":
+            if parent.getparent().tag == w + "pPr":
+                joined.append(parent.getparent().getparent())
+            parent.remove(el)
+        else:
+            parent.remove(el)
+    for el in list(root.iter(w + "ins", w + "moveTo")):
+        parent = el.getparent()
+        at = parent.index(el)
+        parent[at:at + 1] = list(el)  # a mark (a row's, a paragraph's) holds nothing
+    for p in joined:
+        after = p.getnext()
+        if after is None or after.tag != w + "p" or p.getparent() is None:
+            continue
+        at = 1 if len(after) and after[0].tag == w + "pPr" else 0
+        after[at:at] = [c for c in p if c.tag != w + "pPr"]
+        p.getparent().remove(p)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 def office_source(path: pathlib.Path, ext: str, office: str, into: str) -> tuple[pathlib.Path, str, str]:
     """The file docling reads for a Word document, or a presentation read
     without slides, as office says (auto, pdf, native), made by LibreOffice
     in the folder into; and the way it took, native or pdf, and why."""
     native = OFFICE[ext][0] if ext in OFFICE else None  # docx or pptx
+    if ext == "docx":
+        path = accept_changes(path, into)
     if office == "native" or not SOFFICE:
         reason = "office: native" if office == "native" else "no LibreOffice to make a PDF"
-        return (office_convert(path, into, native) if native else path), "native", reason
+        made = office_convert(path, into, native) if native else path
+        return (accept_changes(made, into) if native == "docx" else made), "native", reason
     if office == "pdf":
         return office_convert(path, into, "pdf"), "pdf", "office: pdf"
     if ext not in WORD:
         # A slide drawn with shapes and arrows stays whole through PDF.
         return office_convert(path, into, "pdf"), "pdf", "a presentation without slides goes through PDF"
-    docx = office_convert(path, into, "docx") if native else path
+    docx = made = path
+    if native:
+        made = office_convert(path, into, "docx")
+        docx = accept_changes(made, into)
     pdf, reason = office_drawings(docx)
     if pdf:
-        return office_convert(path, into, "pdf"), "pdf", reason
+        return office_convert(path if docx is made else docx, into, "pdf"), "pdf", reason
     return docx, "native", reason
 
 
@@ -769,22 +946,216 @@ def flatten_deep_headings(doc) -> int:
     return n
 
 
-def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, max_pages: int, scale: float, backend: str = "pypdfium", slides: dict | None = None, picture_text: bool = True) -> tuple[dict, list[tuple[str, bytes]]]:
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def read_all(source) -> bytes:
+    return source if isinstance(source, bytes) else pathlib.Path(source).read_bytes()
+
+
+def head(path) -> bytes:
+    with open(path, "rb") as f:
+        return f.read(1024)
+
+
+def locked(data: bytes) -> bool:
+    """Whether an Office document asks for a password: one of 2007 and after
+    is then an OLE file with an EncryptedPackage in it; a doc, an xls and a
+    ppt say it in their header (the FIB's fEncrypted, the FILEPASS record
+    after the first one, the token of the Current User stream)."""
+    if not data.startswith(OLE_MAGIC):
+        return False
+    if "EncryptedPackage".encode("utf-16-le") in data or b"\xdf\xc4\xd1\xf3" in data:
+        return True
+    for at in range(512, len(data) - 24, 512):
+        if data[at:at + 2] == b"\xec\xa5" and data[at + 11] & 1:
+            return True
+        if data[at:at + 4] == b"\x09\x08\x10\x00" and data[at + 20:at + 22] == b"\x2f\x00":
+            return True
+    return False
+
+
+def filled_pdf(name: str, source, scale: float, first: int):
+    """A PDF as docling can read it whole: source itself, or, when its form
+    has values, a copy with the form drawn into the pages (docling reads the
+    pages alone, and the values would be lost). A page too large to be
+    drawn at scale fails here: it would take the memory of the container,
+    and every other document with it. A PDF PDFium does not open goes on,
+    and why_not says why."""
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+    from docling.utils.locks import pypdfium2_lock
+
+    with pypdfium2_lock:
+        try:
+            doc = pdfium.PdfDocument(source)
+        except pdfium.PdfiumError:
+            return source
+        try:
+            form = doc.get_formtype() != pdfium_c.FORMTYPE_NONE and doc.init_forms()
+            for i in range(min(len(doc), first)):
+                w, h = doc.get_page_size(i)
+                if w * h * scale * scale > PAGE_MAX_PIXELS:
+                    raise ConvertError(f"{name}: page {i + 1} is {w * CM_PT:.0f} x {h * CM_PT:.0f} cm, too large to be drawn at images_scale {scale:g}: "
+                                       "print it to a smaller sheet, or ask for a lower images_scale")
+            if not form or not any(_filled(doc, i) for i in range(len(doc))):
+                return source
+            for i in range(len(doc)):
+                page = doc[i]
+                pdfium_c.FPDFPage_Flatten(page, pdfium_c.FLAT_NORMALDISPLAY)
+                page.close()
+            out = io.BytesIO()
+            doc.save(out)
+            return out.getvalue()
+        except pdfium.PdfiumError as e:
+            log.warning("the form of %s could not be read: %s", name, e)
+            return source
+        finally:
+            doc.close()
+
+
+def _filled(doc, i: int) -> bool:
+    """Whether a field of a page's form holds a value."""
+    import pypdfium2.raw as pdfium_c
+
+    page = doc[i]
+    try:
+        for k in range(pdfium_c.FPDFPage_GetAnnotCount(page)):
+            annot = pdfium_c.FPDFPage_GetAnnot(page, k)
+            if not annot:
+                continue
+            try:
+                if pdfium_c.FPDFAnnot_GetSubtype(annot) != pdfium_c.FPDF_ANNOT_WIDGET:
+                    continue
+                buf = (pdfium_c.FPDF_WCHAR * 8)()
+                n = pdfium_c.FPDFAnnot_GetFormFieldValue(doc.formenv, annot, buf, ctypes.sizeof(buf))
+                # UTF-16 with its end; a box not ticked says Off.
+                if n > 2 and bytes(buf)[:n] != "Off\0".encode("utf-16-le"):
+                    return True
+            finally:
+                pdfium_c.FPDFPage_CloseAnnot(annot)
+        return False
+    finally:
+        page.close()
+
+
+# What LibreOffice reads under the name of a doc, an xls or a ppt besides an
+# OLE file: a zip, RTF, WordPerfect, Word 2 and Write, the first Excels.
+OLDER_MAGICS = (b"PK", b"{\\rtf", b"\xffWPC", b"\xdb\xa5", b"\x31\xbe", b"\x32\xbe", b"\x09\x00", b"\x09\x02", b"\x09\x04")
+
+
+def cut_short(data: bytes) -> bool:
+    """Whether an OLE file ends before the last sector its table names."""
+    shift = int.from_bytes(data[30:32], "little")
+    if shift not in (9, 12):
+        return False
+    size, last = 1 << shift, -1
+    for i in range(min(int.from_bytes(data[44:48], "little"), 109)):
+        sector = int.from_bytes(data[76 + 4 * i:80 + 4 * i], "little")
+        table = data[(sector + 1) * size:(sector + 2) * size]
+        if len(table) < size:
+            return True
+        for k in range(size // 4 - 1, -1, -1):
+            # 0xFFFFFFFF is a free sector; some writers leave zeros.
+            if table[4 * k:4 * k + 4] not in (b"\xff\xff\xff\xff", bytes(4)):
+                last = max(last, i * (size // 4) + k)
+                break
+    return len(data) <= (last + 1) * size
+
+
+def older_document(path: pathlib.Path, name: str, ext: str) -> pathlib.Path:
+    """The file to read for a doc, an xls or a ppt: path itself, or the web
+    page a program saved under a Word name, alone or in the mail format of
+    Word's «single file web page», which LibreOffice does not turn into a
+    docx or reads as plain text. A damaged one fails here: LibreOffice
+    would give its bytes as the text."""
+    data = path.read_bytes()
+    if data.startswith(OLE_MAGIC):
+        if cut_short(data):
+            raise ConvertError(f"{name}: the document is damaged or cut short: save it again")
+        return path
+    if data.startswith(OLDER_MAGICS):
+        return path
+    text = data[:4096]
+    page = None
+    if re.match(rb"(?:[\w-]+:[^\n]*\n(?:[ \t][^\n]*\n)*)*?mime-version:", text, re.I):
+        for part in email.message_from_bytes(data).walk():
+            if part.get_content_type() == "text/html":
+                page = part.get_payload(decode=True)
+                charset = part.get_content_charset()
+                if charset and not re.search(rb"charset=", page[:4096], re.I):
+                    with contextlib.suppress(LookupError):
+                        page = page.decode(charset, "replace").encode("utf-8")
+                break
+    elif ext == "doc" and re.match(rb"(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:(?!-->).)*-->\s*)*(?:<!doctype html|<html)", text, re.I | re.S):
+        page = data
+    if page is not None:
+        made = path.parent / "page.html"
+        made.write_bytes(page)
+        return made
+    odd = sum(c < 32 and c not in b"\t\n\r\f" for c in text)
+    if odd * 20 > len(text) and not text.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise ConvertError(f"{name}: not a {ext}, whatever its name says, or a damaged one")
+    return path
+
+
+def why_not(name: str, source) -> str:
+    """Why a document that could not be converted does not open, "" when it
+    is not known: docling says only that its reader could not load it."""
+    ext = name.rsplit(".", 1)[-1].lower()
+    data = read_all(source)
+    if locked(data):
+        return f"{name}: the document asks for a password to be opened: save it without one"
+    if b"%PDF-" in data[:1024]:
+        import pypdfium2 as pdfium
+        from docling.utils.locks import pypdfium2_lock
+
+        with pypdfium2_lock:
+            try:
+                pdfium.PdfDocument(data).close()
+            except pdfium.PdfiumError as e:
+                if e.err_code == pdfium.raw.FPDF_ERR_PASSWORD:
+                    return f"{name}: the PDF asks for a password to be opened: save it without one"
+                return f"{name}: the PDF is damaged or cut short: save or export it again"
+        return ""
+    if ext == "pdf":
+        return f"{name}: not a PDF, whatever its name says"
+    if ext in ("docx", "xlsx", "pptx") and not zipfile.is_zipfile(io.BytesIO(data)):
+        return f"{name}: the document is damaged or cut short: save it again" if data.startswith(b"PK") else f"{name}: not a {ext}, whatever its name says"
+    return ""
+
+
+def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, max_pages: int | None, scale: float, backend: str = "pypdfium", slides: dict | None = None, picture_text: bool = True) -> tuple[dict, list[tuple[str, bytes]]]:
     """Converts one document, its bytes or a file named as it: the structured
     result and the picture files. slides, for a pptx, holds slides_markdown's
     notes, slide_label and notes_label. picture_text writes the text inside
-    a picture of a page (a PDF's, an image's) under it."""
+    a picture of a page (a PDF's, an image's) under it. max_pages asks for
+    the first pages; without it a document past MAX_PAGES fails."""
     from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling_core.types.doc import ImageRefMode, PictureItem, TableItem
 
     raw = source
+    if (source[:1024] if isinstance(source, bytes) else head(source)).find(b"%PDF-") >= 0:
+        source = filled_pdf(name, source, scale, max_pages or MAX_PAGES)
     if isinstance(source, bytes):
         source = DocumentStream(name=name, stream=io.BytesIO(source))
-    result = converter(ocr, scale, backend).convert(source, max_num_pages=max_pages, max_file_size=size_cap, raises_on_error=False)
+    pages = {"page_range": (1, max_pages)} if max_pages else {"max_num_pages": MAX_PAGES}
+    conv = converter(ocr, scale, backend)
+    try:
+        with stopped_when_left(conv):
+            result = conv.convert(source, **pages, max_file_size=size_cap, raises_on_error=False)
+    except ConvertError:
+        raise
+    except Exception as e:
+        raise ConvertError(why_not(name, raw) or f"docling could not convert {name}: {one_line(str(e))[:300]}") from e
     doc = result.document
     if doc is None or (result.status.name not in ("SUCCESS", "PARTIAL_SUCCESS")):
         errors = "; ".join(str(e.error_message) for e in (result.errors or [])) or result.status.name
-        raise ConvertError(f"docling could not convert {name}: {errors}")
+        many = re.search(r"Document has (\d+) pages, exceeding", errors)
+        if many:
+            raise ConvertError(f"{name} has {many.group(1)} pages, sheets or slides, more than the {MAX_PAGES} converted at most "
+                               "(DOCLING_MAX_PAGES): split it, raise the limit, or ask for the first ones with max_pages")
+        raise ConvertError(why_not(name, raw) or f"docling could not convert {name}: {errors}")
 
     flatten_deep_headings(doc)
     title = None
@@ -926,7 +1297,41 @@ def tool_error(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
 
 
-async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+async def while_asked(request, work, *args):
+    """What work gives, stopped when who asked for it goes away (a run
+    canceled, a node's time over): the document would hold its slot, and the
+    processor, for nobody."""
+    if request is None:
+        return await work(*args)
+    left = threading.Event()
+    asked = _left.set(left)
+    result = failed = None
+
+    async def watch(scope: anyio.CancelScope):
+        while not await request.is_disconnected():
+            await anyio.sleep(1)
+        log.info("who asked went away: stopped")
+        left.set()
+        scope.cancel()
+
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(watch, tg.cancel_scope)
+            try:
+                result = await work(*args)
+            except Exception as e:
+                failed = e
+            tg.cancel_scope.cancel()
+    finally:
+        _left.reset(asked)
+    if failed is not None:
+        raise failed
+    if result is None:
+        raise ConvertError("stopped: who asked for it went away")
+    return result
+
+
+async def on_call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
     """A tools/call answered as the SDK's 1.x decorator did, which 2.x
     leaves to the server: the arguments checked against the tool's schema,
     the manifest as JSON text and structured content, and a failure as a
@@ -940,7 +1345,7 @@ async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallT
         except jsonschema.ValidationError as e:
             return tool_error(f"Input validation error: {e.message}")
     try:
-        result = await call_tool(params.name, arguments)
+        result = await while_asked(getattr(ctx, "request", None), call_tool, params.name, arguments)
     except Exception as e:
         return tool_error(str(e))
     if isinstance(result, dict):
@@ -964,7 +1369,9 @@ async def call_tool(name: str, arguments: dict):
         else:
             fname, source = decode_file(arguments)
             cap = MAX_BYTES
-        max_pages = min(int(arguments.get("max_pages") or MAX_PAGES), MAX_PAGES)
+        # Within the limit, the first pages; past it, as if not asked.
+        max_pages = int(arguments.get("max_pages") or 0)
+        max_pages = max_pages if 0 < max_pages <= MAX_PAGES else None
         ocr = bool(arguments.get("ocr", True))
         pictures = bool(arguments.get("pictures", True))
         scale = float(arguments.get("images_scale") or 2.0)
@@ -985,15 +1392,21 @@ async def call_tool(name: str, arguments: dict):
                     got = arguments.get(key)
                     slides[key] = got[:40] if isinstance(got, str) else default
             way = None
-            if ext in WORD or (ext in SLIDES and slides is None) or ext in OFFICE:
+            if ext in WORD or (ext in SLIDES and slides is None) or ext in OFFICE or ext == "xlsx":
                 if tmp is None:
                     tmp = tempfile.mkdtemp(prefix="docling-")
                 if isinstance(source, bytes):
                     path = pathlib.Path(tmp) / fname
                     path.write_bytes(source)
                     source = path
-                if ext in WORD or (ext in SLIDES and slides is None):
+                if ext in ("doc", "xls", "ppt"):
+                    source = await anyio.to_thread.run_sync(older_document, pathlib.Path(source), fname, ext)
+                if pathlib.Path(source).suffix == ".html":
+                    way = ("native", "a web page under another name")
+                elif ext in WORD or (ext in SLIDES and slides is None):
                     source, *way = await anyio.to_thread.run_sync(office_source, pathlib.Path(source), ext, office, tmp)
+                elif ext == "xlsx":
+                    source = await anyio.to_thread.run_sync(counted, pathlib.Path(source), tmp)
                 else:  # a spreadsheet, or a presentation slide by slide
                     source = await anyio.to_thread.run_sync(office_convert, pathlib.Path(source), tmp, OFFICE[ext][0])
             result, files = await anyio.to_thread.run_sync(convert_sync, fname, source, cap, ocr, pictures, max_pages, scale, backend, slides, picture_text)

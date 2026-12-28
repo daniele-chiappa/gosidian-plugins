@@ -69,6 +69,15 @@ test('a presentation goes slide by slide, with its notes', () => {
   assert.deepEqual([r.title, r.pages], ['Lanterns', 4])
 })
 
+test('a slide with nothing but a video keeps its place', () => {
+  const doc = { pages: pages(2), texts: [text(2, 'Wicks', { label: 'title' })], tracks: [{ label: 'track', content_layer: 'body', prov: [{ page_no: 1 }], image: {} }] }
+  const r = assemble('pptx', `${pic()}\n\n${SLIDE_BREAK}\n\n# Wicks`, doc)
+  assert.equal(r.markdown, '## Slide 1\n\n![](fig-1.png)\n\n## Slide 2 — Wicks\n')
+  // A sound without an icon shows nothing.
+  delete doc.tracks[0].image
+  assert.equal(assemble('pptx', '# Wicks', doc).markdown, '## Slide 1\n\n## Slide 2 — Wicks\n')
+})
+
 test('slides that do not line up with the parts stay whole', () => {
   const r = assemble('pptx', `One\n${SLIDE_BREAK}\nTwo`, { pages: pages(3), texts: [text(1, 'One')] })
   assert.equal(r.markdown, 'One\n\nTwo\n')

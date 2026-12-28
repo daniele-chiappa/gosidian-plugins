@@ -78,7 +78,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.2.5")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.2.6")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 SERVER_URL = os.environ.get("OCR_SERVER_URL", "").strip().rstrip("/")
 API_KEY = os.environ.get("OCR_API_KEY", "").strip()
@@ -361,15 +361,26 @@ def page_numbers(spec: str | None, count: int, limit: int) -> list[int]:
     return chosen[:limit]
 
 
+def open_pdf(path: pathlib.Path):
+    """The PDF, open; one that does not open says why (under _pdfium)."""
+    import pypdfium2 as pdfium
+
+    try:
+        return pdfium.PdfDocument(str(path))
+    except pdfium.PdfiumError as e:
+        if e.err_code == pdfium.raw.FPDF_ERR_PASSWORD:
+            raise ConvertError(f"{path.name}: the PDF asks for a password to be opened: save it without one") from None
+        with open(path, "rb") as f:
+            pdf = b"%PDF-" in f.read(1024)
+        if pdf:
+            raise ConvertError(f"{path.name}: the PDF is damaged or cut short ({one_line(str(e))}): save or export it again") from None
+        raise ConvertError(f"{path.name}: not a PDF, whatever its name says") from None
+
+
 def page_count(path: pathlib.Path, ext: str) -> int:
     if ext == "pdf":
-        import pypdfium2 as pdfium
-
         with _pdfium:
-            try:
-                pdf = pdfium.PdfDocument(str(path))
-            except pdfium.PdfiumError as e:
-                raise ConvertError(f"{path.name}: not a PDF PDFium can open ({e})") from None
+            pdf = open_pdf(path)
             try:
                 return len(pdf)
             finally:
@@ -383,12 +394,18 @@ def page_count(path: pathlib.Path, ext: str) -> int:
 
 def page_image(img: Image.Image) -> Image.Image:
     """An image's frame as the page it shows, in RGB: turned as its EXIF
-    says, 16 bits a sample brought to 8 (Pillow would cut them, and a grey
-    scan come out white), on white where it is transparent."""
+    says, 16 and 32 bits a sample brought to 8 (Pillow would cut them, and a
+    grey scan come out white or black), on white where it is transparent."""
     if img.getexif().get(0x0112, 1) != 1:
         img = ImageOps.exif_transpose(img)
     if img.mode.startswith("I;16"):
         img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+    elif img.mode in ("I", "F"):
+        # 32 bits a sample say nothing of their white: the first of these
+        # that holds the page's lightest point.
+        top = img.getextrema()[1]
+        white = next((w for w in (1, 255, 65535) if top <= w), top)
+        img = img.convert("F").point(lambda v: v * (255 / white) + 0).convert("L")
     if img.has_transparency_data:
         img = img.convert("RGBA")
         page = Image.new("RGBA", img.size, "white")
@@ -405,10 +422,17 @@ def render(path: pathlib.Path, ext: str, numbers: list[int], dpi: int) -> list[I
         import pypdfium2 as pdfium
 
         with _pdfium:
-            pdf = pdfium.PdfDocument(str(path))
+            pdf = open_pdf(path)
             try:
+                # Before any page: without it a form is drawn without what
+                # was filled in.
+                pdf.init_forms()
                 for n in numbers:
-                    page = pdf[n - 1]
+                    try:
+                        page = pdf[n - 1]
+                    except pdfium.PdfiumError as e:
+                        raise ConvertError(f"{path.name}: page {n} of the PDF is damaged ({one_line(str(e))}): "
+                                           "save or export it again, or name the other pages in pages") from None
                     w, h = page.get_size()
                     scale = min(dpi / 72, MAX_SIDE / max(w, h, 1))
                     out.append(page.render(scale=scale).to_pil().convert("RGB"))
@@ -418,8 +442,12 @@ def render(path: pathlib.Path, ext: str, numbers: list[int], dpi: int) -> list[I
     else:
         with Image.open(path) as img:
             for n in numbers:
-                img.seek(n - 1)
-                frame = page_image(img)
+                try:
+                    img.seek(n - 1)
+                    frame = page_image(img)
+                except (OSError, SyntaxError, EOFError) as e:
+                    raise ConvertError(f"{path.name}: page {n} of the image is damaged or cut short ({one_line(str(e))}): "
+                                       "scan or save it again") from None
                 if max(frame.size) > MAX_SIDE:
                     frame.thumbnail((MAX_SIDE, MAX_SIDE))
                 out.append(frame)
@@ -433,14 +461,9 @@ def text_layer(path: pathlib.Path, ext: str) -> tuple[int, list[int]]:
     if ext != "pdf":
         n = page_count(path, ext)
         return n, list(range(1, n + 1))
-    import pypdfium2 as pdfium
-
     without = []
     with _pdfium:
-        try:
-            pdf = pdfium.PdfDocument(str(path))
-        except pdfium.PdfiumError as e:
-            raise ConvertError(f"{path.name}: not a PDF PDFium can open ({e})") from None
+        pdf = open_pdf(path)
         try:
             for i in range(len(pdf)):
                 page = pdf[i]
@@ -1027,7 +1050,35 @@ def tool_error(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
 
 
-async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+async def while_asked(request, work, *args):
+    """What work gives, stopped when who asked for it goes away (a run
+    canceled, a node's time over): the pages left would hold a slot and the
+    model for nobody."""
+    if request is None:
+        return await work(*args)
+    result = failed = None
+
+    async def watch(scope: anyio.CancelScope):
+        while not await request.is_disconnected():
+            await anyio.sleep(1)
+        log.info("who asked went away: stopped")
+        scope.cancel()
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(watch, tg.cancel_scope)
+        try:
+            result = await work(*args)
+        except Exception as e:
+            failed = e
+        tg.cancel_scope.cancel()
+    if failed is not None:
+        raise failed
+    if result is None:
+        raise ConvertError("stopped: who asked for it went away")
+    return result
+
+
+async def on_call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
     """A tools/call: the arguments checked against the tool's schema, a dict
     given as JSON text and structured content, a failure as a tool error
     with its message (the SDK would give a bare "Internal server error")."""
@@ -1039,7 +1090,7 @@ async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallT
         except jsonschema.ValidationError as e:
             return tool_error(f"Input validation error: {e.message}")
     try:
-        result = await call_tool(params.name, arguments)
+        result = await while_asked(getattr(ctx, "request", None), call_tool, params.name, arguments)
     except Exception as e:
         return tool_error(str(e))
     if isinstance(result, dict):

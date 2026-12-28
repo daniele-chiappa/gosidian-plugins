@@ -14,14 +14,14 @@ to docling's markdown is added here the same way: a presentation slide by
 slide with its speaker notes, the text inside a picture of a page right
 under it, the headings past markdown's sixth level.
 
-Why a second one: the image is about 1.2 GB unpacked against docling's 3.5
-GB (0.8 GB and 1.6 GB to download), with no torch and no LibreOffice, and
+Why a second one: the image is about 1.3 GB unpacked against docling's 3.5
+GB (0.9 GB and 1.6 GB to download), with no torch and no LibreOffice, and
 a document takes a fraction of the time. On our benchmark of 30 pages and
 14 office documents (manuals and procedures: text PDFs, scans, Word, Excel
 and slides) the whole run took 57 s against 325 s, at most 1.3 GB of
 memory (1.9 GB with OCR), and read:
 
-| | docling-rs 0.1.4 (docling.rs 2.89.1) | docling 0.5.9 (docling 2.150) |
+| | docling-rs (docling.rs 2.117.3) | docling 0.5.9 (docling 2.150) |
 |---|---|---|
 | text PDFs: text / tables | 0.96 / 0.83 | 0.97 / 0.88 |
 | scans, with OCR: text | 0.94 | 0.91 |
@@ -119,7 +119,7 @@ the server, and what they do stays with them:
 
 On 67 office documents of docling.rs's own tests and of ours the words were
 the server's (median F1 1.00); on 28 text PDFs too (0.99), without their
-structure. The module is 16 MB, 3.3 MB on the way with brotli, loaded with
+structure. The module is 18 MB, 3.7 MB on the way with brotli, loaded with
 the first document and kept by the browser; most documents take less than
 half a second, 1,900 pages of PDF about half a minute, and up to 700 MB of
 memory for the largest we tried (a Word file of 59 MB).
@@ -129,7 +129,7 @@ memory for the largest we tried (a Word file of 59 MB).
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.2.0
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.3.0
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true

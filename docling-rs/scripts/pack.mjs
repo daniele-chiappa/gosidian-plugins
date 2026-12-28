@@ -1,5 +1,5 @@
 // pack.mjs <dir>: a .br and a .gz beside each file of the page worth it, at
-// their best, once at build: the module is 16 MB, 3.3 of them on the way.
+// their best, once at build: the module is 18 MB, 3.7 of them on the way.
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

@@ -462,3 +462,97 @@ func TestConvert_ColourProfile(t *testing.T) {
 		}
 	}
 }
+
+// apng is an animated PNG of two frames, the second a copy of the first.
+func apng(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	plain := encodePNG(t, img)
+	w, h := uint32(img.Bounds().Dx()), uint32(img.Bounds().Dy())
+	fctl := func(seq uint32) []byte {
+		b := binary.BigEndian.AppendUint32(nil, seq)
+		for _, v := range []uint32{w, h, 0, 0} {
+			b = binary.BigEndian.AppendUint32(b, v)
+		}
+		return pngChunk("fcTL", append(b, 0, 1, 0, 10, 0, 0))
+	}
+	out := bytes.Clone(plain[:8])
+	var pixels []byte
+	for p := 8; p < len(plain); {
+		n := int(binary.BigEndian.Uint32(plain[p:]))
+		chunk := plain[p : p+12+n]
+		switch string(chunk[4:8]) {
+		case "IDAT":
+			if pixels == nil {
+				out = append(out, pngChunk("acTL", []byte{0, 0, 0, 2, 0, 0, 0, 0})...)
+				out = append(out, fctl(0)...)
+			}
+			pixels = append(pixels, chunk[8:8+n]...)
+			out = append(out, chunk...)
+		case "IEND":
+			out = append(out, fctl(1)...)
+			out = append(out, pngChunk("fdAT", append([]byte{0, 0, 0, 2}, pixels...))...)
+			out = append(out, chunk...)
+		default:
+			out = append(out, chunk...)
+		}
+		p += 12 + n
+	}
+	return out
+}
+
+// An animated PNG never comes back as its first frame alone: optimized it
+// has them all, and where only the first would come it is kept.
+func TestConvert_AnimatedPNG(t *testing.T) {
+	needTools(t)
+	src := apng(t, screenshot(300, 200, false))
+	c := testConverter()
+	out, res, err := c.Convert(context.Background(), "a.png", src, Options{Format: FormatPNG, Strip: true, OnlyIfSmaller: true})
+	// A libvips that counts the frames of a PNG (Alpine 3.25's) has it kept.
+	if err != nil || !res.Kept && !(bytes.Contains(out, []byte("acTL")) && bytes.Contains(out, []byte("fdAT"))) {
+		t.Errorf("optimized: %+v, %v, frames %v", res, err, bytes.Contains(out, []byte("fdAT")))
+	}
+	for name, o := range map[string]Options{"webp": {Format: FormatWebP}, "scaled": {Format: FormatPNG, MaxSide: 100}} {
+		if out, res, err := c.Convert(context.Background(), "a.png", src, o); err != nil || out != nil || !res.Kept || !strings.Contains(res.Reason, "animation") {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
+	}
+}
+
+// A file cut short fails: it does not come back with grey where its
+// pixels are missing. What it says is short.
+func TestConvert_CutShort(t *testing.T) {
+	needTools(t)
+	whole := encodePNG(t, screenshot(300, 400, false))
+	jpg := vipsFile(t, whole, "copy", "a.jpg")
+	c := testConverter()
+	for name, src := range map[string][]byte{"a.jpg": jpg[:len(jpg)/2], "a.png": whole[:len(whole)/2]} {
+		for what, o := range map[string]Options{"png": {Format: FormatPNG}, "webp": {Format: FormatWebP}, "scaled": {Format: FormatPNG, MaxSide: 100}} {
+			out, res, err := c.Convert(context.Background(), name, src, o)
+			if err == nil || out != nil {
+				t.Errorf("half of %s, %s: %+v, no error", name, what, res)
+			} else if len(err.Error()) > 500 || strings.Contains(err.Error(), "\n") {
+				t.Errorf("half of %s, %s: an error of %d bytes: %.200s", name, what, len(err.Error()), err)
+			}
+		}
+	}
+}
+
+// A JPEG in CMYK, as print shops make them, becomes a WebP too.
+func TestConvert_CMYK(t *testing.T) {
+	needTools(t)
+	src := vipsFile(t, encodePNG(t, screenshot(300, 200, false)), "colourspace", "a.jpg", "cmyk")
+	c := testConverter()
+	for _, format := range []string{FormatPNG, FormatWebP} {
+		out, res, err := c.Convert(context.Background(), "a.jpg", src, Options{Format: format})
+		if err != nil || res.Format != format {
+			t.Fatalf("%s: %+v, %v", format, res, err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, g, b, _ := img.At(10, 10).RGBA(); r>>8 < 200 || g>>8 < 200 || b>>8 < 200 {
+			t.Errorf("%s: a light grey pixel came out %d %d %d", format, r>>8, g>>8, b>>8)
+		}
+	}
+}

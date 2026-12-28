@@ -92,8 +92,10 @@ const pageOf = (item) => item.prov?.[0]?.page_no
 function slidesMarkdown(md, doc) {
   const pages = Object.keys(doc.pages ?? {}).map(Number).sort((a, b) => a - b)
   // docling.rs writes no break for a slide with nothing on it: the parts are
-  // the slides that hold something, in order.
-  const held = new Set([...bodyOf(doc.texts).filter((t) => oneLine(t.text)), ...bodyOf(doc.tables), ...bodyOf(doc.pictures)].map(pageOf))
+  // the slides that hold something, in order. A track is a video or a sound,
+  // shown as its poster when it has one.
+  const shown = [...bodyOf(doc.tables), ...bodyOf(doc.pictures), ...bodyOf(doc.tracks).filter((t) => t.image)]
+  const held = new Set([...bodyOf(doc.texts).filter((t) => oneLine(t.text)), ...shown].map(pageOf))
   const parts = md.split(SLIDE_BREAK)
   const filled = pages.filter((n) => held.has(n))
   if (parts.length !== filled.length) return { md: parts.join('\n\n'), title: '' }

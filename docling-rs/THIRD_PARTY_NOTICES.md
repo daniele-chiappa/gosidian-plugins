@@ -8,9 +8,9 @@ this folder adds are in the image under `/licenses`.
 ## docling.rs
 
 The `docling-rs` binary (`/usr/local/bin/docling-rs`) is
-[docling.rs](https://github.com/docling-project/docling.rs) 2.89.1, MIT,
+[docling.rs](https://github.com/docling-project/docling.rs) 2.117.3, MIT,
 copied from the project's own image
-`ghcr.io/docling-project/docling-rs:2.89.1`. It links ONNX Runtime (MIT)
+`ghcr.io/docling-project/docling-rs:2.117.3`. It links ONNX Runtime (MIT)
 and the Rust crates its repository lists (`Cargo.lock`), under their own
 permissive licenses.
 
@@ -18,12 +18,16 @@ The binary holds data from Adobe, compiled in, with which it reads the
 glyph names of PDF fonts: the Adobe Glyph List and the ITC Zapf Dingbats
 Glyph List (BSD-3-Clause, Adobe Systems Incorporated), and tables derived
 from the Adobe Core 14 AFM files. Their notices, as docling.rs ships them,
-are in `/licenses/adobe-glyph-list.txt`.
+are in `/licenses/adobe-glyph-list.txt`. It holds Adobe's tables for the
+text of Chinese, Japanese and Korean fonts too (mapping-resources-pdf and
+cmap-resources, BSD-3-Clause), whose notice is in
+`/licenses/adobe-cid-resources.txt`.
 
 The page `/browser/` serves the same docling.rs compiled to WebAssembly,
 the files `docling_wasm.js` and `docling_wasm_bg.wasm` of the npm package
-[docling.rs-wasm](https://www.npmjs.com/package/docling.rs-wasm) 2.89.1
-(MIT), with the same data from Adobe. Its license and notice are served
+[docling.rs-wasm](https://www.npmjs.com/package/docling.rs-wasm) 2.117.3
+(MIT), with the glyph lists and the tables of the Core 14 fonts from Adobe,
+and not those for CID fonts. Its license and notice are served
 beside it, `/browser/licenses/`, and linked from `/browser/about`.
 
 ## The models

@@ -4,6 +4,21 @@ The changes of the `images` plugin, newest first. A tag
 `images/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-images:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.2.12] — 2026-12-28
+
+The manifest is the same but for the version.
+
+### Fixed
+- **An image cut short fails** (half a JPEG, PNG or GIF: a copy or a
+  download interrupted): it came back converted, grey where its pixels were
+  missing, in place of the original. The error of a program is now one
+  short line.
+- **An animated PNG keeps its frames**: with `format: webp` or
+  `max_side` only the first came back, without a word. It is kept as it is,
+  as an animated GIF or WebP; optimized as a PNG it had them all, and has.
+- **A JPEG in CMYK**, as print shops make them, becomes a WebP too: it
+  failed with `format: webp`.
+
 ## [0.2.11] — 2026-12-26
 
 The manifest is the same but for the version.

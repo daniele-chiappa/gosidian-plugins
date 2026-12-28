@@ -4,6 +4,23 @@ The changes of the `ocr` plugin, newest first. A tag `ocr/vX.Y.Z`
 publishes `ghcr.io/daniele-chiappa/gosidian-ocr:X.Y.Z`, and its release
 notes are its section here.
 
+## [0.2.6] — 2026-12-28
+
+The manifest is the same but for the version.
+
+### Fixed
+- **A file that does not open says why**: a PDF that asks for a password,
+  one damaged or cut short and one that is not a PDF gave the same «not a
+  PDF PDFium can open»; a damaged page and an image cut short gave the
+  library's words without the file's name.
+- **A PDF form is read with what was filled in**: its fields were drawn
+  empty, and the values were lost without a word.
+- **A TIFF of 32 bits a sample is read**: its page came out all black or
+  all white, and back empty without a word.
+- **A conversion stops when who asked for it goes away**, a run canceled
+  or a node whose time is over: it went on to the last page, and the
+  documents after it waited for nobody.
+
 ## [0.2.5] — 2026-12-26
 
 The manifest is the same but for the version.

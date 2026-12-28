@@ -18,7 +18,7 @@ base64, which works as before, up to `DOCLING_MAX_BYTES`.
 | `file` | required | the document, a vault path: an attachment or a file of the IN folder (pdf, docx, xlsx, pptx, html, png, jpg, doc, xls, ppt, rtf, odt, ods, odp) |
 | `ocr` | `true` | read the text of scanned pages and pictures |
 | `pictures` | `true` | give back the pictures as files |
-| `max_pages` | 200 | convert the first pages only |
+| `max_pages` | | convert the first pages (sheets, slides) only; without it a document past `DOCLING_MAX_PAGES` fails, it is not cut |
 | `images_scale` | 2 | the pictures' scale (1 = 72 dpi) |
 | `pdf_backend` | `pypdfium` | how a PDF's text is read: `pypdfium` (pypdfium2) or `docling` (docling-parse) |
 | `office` | `auto` | documents (doc, docx, odt, rtf): read as docx unless drawings sit over their figures, then through PDF (`auto`); always as docx (`native`), always through LibreOffice to PDF (`pdf`). Presentations with `slides: false`: through PDF, as pptx with `native` |
@@ -128,7 +128,7 @@ cell, on its line), `title` (of a presentation, its first slide's),
 ```yaml
 services:
   gosidian-docling:
-    image: ghcr.io/daniele-chiappa/gosidian-docling:0.5.13
+    image: ghcr.io/daniele-chiappa/gosidian-docling:0.5.14
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_TOKEN:?}
@@ -167,7 +167,7 @@ image of 0.3.0 is about 600 MB larger, for LibreOffice.
 ## Building
 
 ```bash
-docker build --build-arg VERSION=0.5.13 -t gosidian-docling:0.5.13 docling/
+docker build --build-arg VERSION=0.5.14 -t gosidian-docling:0.5.14 docling/
 ```
 
 The image is built for amd64 only (about 3.5 GB unpacked, 1.6 GB to

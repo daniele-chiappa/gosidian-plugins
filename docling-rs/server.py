@@ -22,8 +22,7 @@ text inside a picture of a page right under it (picture_text), the
 headings past markdown's sixth level brought up to it.
 
 There is no LibreOffice: docling.rs reads doc, xls, ppt, rtf and the
-OpenDocument files itself. It finds fewer of an old .doc's pictures than
-LibreOffice does, and a Word figure with drawings over it is not sent
+OpenDocument files itself. A Word figure with drawings over it is not sent
 through PDF; the docling plugin is there for those.
 
 The plugin reads no vault: gosidian hands it the file, or where to fetch
@@ -52,6 +51,7 @@ import base64
 import binascii
 import collections
 import contextlib
+import contextvars
 import hashlib
 import hmac
 import html
@@ -62,9 +62,13 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
+import time
 import unicodedata
+import zipfile
 
 import anyio
 import httpx
@@ -80,7 +84,7 @@ from starlette.routing import Route
 
 import browser
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.2.0")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.3.0")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("CONVERT_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("CONVERT_MAX_REF_BYTES", str(512 << 20)))
@@ -116,6 +120,10 @@ KINDS = {
 # The pages docling.rs lays out with its models: they keep the text inside
 # their pictures, and a PDF's can be cut to the first ones.
 PAGED = {"pdf", "png", "jpg", "jpeg"}
+
+# docling.rs writes files beside a document's under its name and some more,
+# and a file's name holds 255 bytes: a longer one goes to it by another.
+NAME_MAX = 200
 
 # The picture modes Pillow writes as PNG; any other becomes RGB first.
 PNG_MODES = {"1", "L", "LA", "P", "RGB", "RGBA", "I;16"}
@@ -233,7 +241,7 @@ _engine = ""
 
 
 def engine_version() -> str:
-    """docling-rs as it names itself (docling-rs 2.89.1 ...), asked once."""
+    """docling-rs as it names itself (docling-rs 2.117.3 ...), asked once."""
     global _engine
     if not _engine:
         try:
@@ -244,6 +252,51 @@ def engine_version() -> str:
     return _engine
 
 
+# The folder of a zip that says which Office document it is.
+OFFICE_FOLDERS = {"word/": "docx", "xl/": "xlsx", "ppt/": "pptx"}
+
+
+def office_kind(path: pathlib.Path, ext: str) -> str:
+    """The kind of an Office document by what it holds, ext for any other
+    file: docling.rs goes by the name, and reads nothing in a workbook named
+    .docx."""
+    if ext not in OFFICE_FOLDERS.values():
+        return ext
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return ext
+    found = {kind for folder, kind in OFFICE_FOLDERS.items() if any(n.startswith(folder) for n in names)}
+    return ext if ext in found or len(found) != 1 else found.pop()
+
+
+# Set when who asked for the document at work went away (while_asked).
+_left: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("left", default=None)
+
+
+def run_engine(cmd: list[str], into: str) -> subprocess.CompletedProcess:
+    """subprocess.run within TIMEOUT, killed too when who asked went away."""
+    left, end = _left.get(), time.monotonic() + TIMEOUT
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=into) as p:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.5)
+                return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                gone = left is not None and left.is_set()
+                if not gone and time.monotonic() < end:
+                    continue
+                p.kill()
+                p.communicate()
+                if gone:
+                    raise ConvertError("stopped: who asked for it went away") from None
+                raise
+            except BaseException:
+                p.kill()
+                raise
+
+
 def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, scale: float, into: str):
     """The document as docling.rs reads it: docling's JSON, its pictures
     inside, loaded as a DoclingDocument. One process per document, which
@@ -252,20 +305,29 @@ def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, sca
     from docling_core.types.doc import DoclingDocument
 
     out = pathlib.Path(into) / "docling-rs.json"
+    given = path
+    if path.suffix.lower() != "." + ext or len(os.fsencode(path.name)) > NAME_MAX:
+        given = pathlib.Path(into) / f"document.{ext}"
+        os.link(path, given)
     cmd = [BINARY, "--to", "json", "--images", "embedded", "--no-progress", "--images-scale", f"{scale:g}", "--output-file", str(out)]
     if not ocr:
         cmd.append("--no-ocr")
     if ext == "pdf":
         cmd += ["--pages", f"1-{max_pages}"]
-    cmd.append(str(path))
+    cmd.append(str(given))
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, cwd=into)
+        r = run_engine(cmd, into)
     except subprocess.TimeoutExpired:
         raise ConvertError(f"{path.name}: docling-rs took more than {TIMEOUT} s (CONVERT_TIMEOUT)") from None
     except OSError as e:
         raise ConvertError(f"docling-rs does not run ({e})") from None
+    if r.returncode == -signal.SIGKILL:
+        raise ConvertError(f"{path.name}: docling-rs was killed at work, most likely for want of memory: the document "
+                           "needs more than the plugin's container has")
     if r.returncode != 0 or not out.is_file():
-        said = one_line(r.stderr or r.stdout)[-300:]
+        # Its last error, without the folder and the lines on its progress.
+        said = one_line(r.stderr or r.stdout)
+        said = said.rsplit(" error: ", 1)[-1].removeprefix("error: ").removeprefix(f"{given}: ")[-300:]
         raise ConvertError(f"docling-rs could not convert {path.name} (exit {r.returncode}: {said})")
     try:
         data = json.loads(out.read_bytes())
@@ -274,9 +336,28 @@ def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, sca
         ours = DoclingDocument.model_fields["version"].default
         if _version_key(data.get("version")) > _version_key(ours):
             data["version"] = ours
+        tracks_as_pictures(data)
         return DoclingDocument.model_validate(data)
     except Exception as e:
         raise ConvertError(f"{path.name}: what docling-rs wrote is not a document docling-core reads ({type(e).__name__}: {one_line(str(e))[:200]})") from None
+
+
+def tracks_as_pictures(data: dict) -> None:
+    """A video or a sound on a slide, a track in docling's schema 1.12, as
+    the picture it shows (its poster, a loudspeaker), as docling.rs wrote it
+    before: the docling-core here reads no track."""
+    renamed = {}
+    for track in data.pop("tracks", None) or []:
+        ref = f"#/pictures/{len(data['pictures'])}"
+        renamed[track["self_ref"]] = ref
+        data["pictures"].append({**{k: v for k, v in track.items() if k not in ("video", "audio")}, "self_ref": ref, "label": "picture"})
+    if not renamed:
+        return
+    for kind in ("body", "furniture", "groups", "texts", "tables", "pictures"):
+        for node in [data[kind]] if isinstance(data.get(kind), dict) else data.get(kind) or []:
+            for ref in (node.get("parent"), *node.get("children", [])):
+                if ref and ref["$ref"] in renamed:
+                    ref["$ref"] = renamed[ref["$ref"]]
 
 
 def _version_key(v) -> tuple:
@@ -556,22 +637,40 @@ def flatten_deep_headings(doc) -> int:
     return n
 
 
+def strip_indents(doc) -> None:
+    """Drops the tabs and spaces a paragraph begins with, which docling.rs
+    leaves in an old .doc where a plain tab comes before a bold text (a
+    signature line): markdown reads the line as code. A run after the first
+    of its paragraph keeps the space that parts it from the one before."""
+    from docling_core.types.doc import DocItemLabel, InlineGroup
+
+    for item in doc.texts:
+        if item.label == DocItemLabel.TEXT and item.text[:1].isspace():
+            group = item.parent.resolve(doc) if item.parent else None
+            if not isinstance(group, InlineGroup) or group.children[0].cref == item.self_ref:
+                item.text = item.text.lstrip()
+
+
 def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_pages: int, scale: float, into: str, slides: dict | None = None, picture_text: bool = True) -> tuple[dict, list[tuple[str, bytes]]]:
     """Converts one document, a file named as it: the structured result and
     the picture files. slides, for a presentation, holds slides_markdown's
     notes, slide_label and notes_label. picture_text writes the text inside
     a picture of a page (a PDF's, an image's) under it."""
-    from docling_core.types.doc import ImageRefMode, PictureItem, TableItem
+    from docling_core.types.doc import ContentLayer, ImageRefMode, PictureItem, TableItem
 
     ext = name.rsplit(".", 1)[-1].lower()
-    doc = engine_document(path, ext, ocr, max_pages, scale, into)
+    doc = engine_document(path, office_kind(path, ext), ocr, max_pages, scale, into)
 
     flatten_deep_headings(doc)
+    strip_indents(doc)
     title = None
-    if slides is not None:
+    if slides is not None and doc.pages:
         md, title = slides_markdown(doc, path, **slides)
     else:
-        md = doc.export_to_markdown(image_mode=ImageRefMode.PLACEHOLDER, image_placeholder=PLACEHOLDER)
+        # A ppt and an odp come without their slides' pages, so with nothing
+        # to go by slide by: their text and notes, one after the other.
+        layers = {ContentLayer.BODY, ContentLayer.NOTES} if slides and slides["notes"] else {ContentLayer.BODY}
+        md = doc.export_to_markdown(image_mode=ImageRefMode.PLACEHOLDER, image_placeholder=PLACEHOLDER, included_content_layers=layers)
     # Only the pages docling.rs lays out keep the text inside their pictures.
     paged = picture_text and ext in PAGED
     files: list[tuple[str, bytes]] = []
@@ -722,7 +821,41 @@ def tool_error(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
 
 
-async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+async def while_asked(request, work, *args):
+    """What work gives, stopped when who asked for it goes away (a run
+    canceled, a node's time over): the document would hold its slot, and the
+    processor, for nobody."""
+    if request is None:
+        return await work(*args)
+    left = threading.Event()
+    asked = _left.set(left)
+    result = failed = None
+
+    async def watch(scope: anyio.CancelScope):
+        while not await request.is_disconnected():
+            await anyio.sleep(1)
+        log.info("who asked went away: stopped")
+        left.set()
+        scope.cancel()
+
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(watch, tg.cancel_scope)
+            try:
+                result = await work(*args)
+            except Exception as e:
+                failed = e
+            tg.cancel_scope.cancel()
+    finally:
+        _left.reset(asked)
+    if failed is not None:
+        raise failed
+    if result is None:
+        raise ConvertError("stopped: who asked for it went away")
+    return result
+
+
+async def on_call_tool(ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
     """A tools/call answered as the SDK's 1.x decorator did, which 2.x
     leaves to the server: the arguments checked against the tool's schema,
     the manifest as JSON text and structured content, and a failure as a
@@ -736,7 +869,7 @@ async def on_call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallT
         except jsonschema.ValidationError as e:
             return tool_error(f"Input validation error: {e.message}")
     try:
-        result = await call_tool(params.name, arguments)
+        result = await while_asked(getattr(ctx, "request", None), call_tool, params.name, arguments)
     except Exception as e:
         return tool_error(str(e))
     if isinstance(result, dict):
