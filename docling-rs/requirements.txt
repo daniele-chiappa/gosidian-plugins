@@ -16,6 +16,6 @@ mcp==2.3.0
 # _meta of every request. Newer than PYPI_BEFORE: PYPI_NEWER in the
 # Dockerfile.
 opentelemetry-api==1.45.2
-httpx==0.28.1
+httpx==0.29.0
 jsonschema==4.26.0
 uvicorn==0.54.0
