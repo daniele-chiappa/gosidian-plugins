@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/mark3labs/mcp-go v1.6.0
 	github.com/rclone/gofakes3 v0.0.12
-	github.com/rclone/rclone v1.76.0
+	github.com/rclone/rclone v1.76.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.64.0
 	google.golang.org/api v0.316.0
