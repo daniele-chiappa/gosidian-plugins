@@ -14,7 +14,7 @@ RUN rm -rf /app/.models/asr /app/.models/chunk \
 # docling.rs compiled to WebAssembly from npm, by version and hash, the same
 # version as the binary above so that both read a document the same way.
 # Each file compressed once, here.
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS page
+FROM node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS page
 ARG WASM_VERSION=2.117.3
 ARG WASM_SHA512=fd77806ac944225d0faee55c711aff1fd79a91f6f140a3499e85aeadff33e3d4b0502ba9b80d8c4eaf3a163856c19f71b3d61d1014c331117a9b6872700896a1
 COPY browser/ /page/
