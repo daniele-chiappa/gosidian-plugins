@@ -9,7 +9,7 @@
 # 3.25); Dependabot moves this one after its two weeks.
 FROM golang:1.27.5-alpine3.24 AS go
 
-FROM node:24.22.3-alpine
+FROM node:24.23.0-alpine
 # The base's packages at their latest fixes: an image tag lags the Alpine
 # repository (on 2026-11-20 alpine:3.24 still had zlib 1.3.2-r1, the repository 1.4-r0).
 RUN apk upgrade --no-cache
