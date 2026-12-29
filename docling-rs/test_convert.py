@@ -26,6 +26,7 @@ WORK = tempfile.mkdtemp(prefix="docling-rs-test-")
 FAKE = os.path.join(WORK, "docling-rs")
 DOC_JSON = os.path.join(WORK, "document.json")
 ARGV = os.path.join(WORK, "argv.json")
+GIVEN = os.path.join(WORK, "given")
 MODE = os.path.join(WORK, "mode")
 PID = os.path.join(WORK, "pid")
 
@@ -40,6 +41,7 @@ if args == ["--version"]:
     print("docling-rs 9.9.9 (chunking, mcp); ONNX Runtime 1.31")
     sys.exit(0)
 json.dump(args, open({ARGV!r}, "w"))
+shutil.copy(args[-1], {GIVEN!r})
 mode = open({MODE!r}).read().strip()
 if mode == "fail":
     sys.stderr.write("error: the file is not a PDF\\n")
@@ -57,6 +59,14 @@ if mode == "killed":
     sys.stderr.write(f"start: {{args[-1]}}\\n")
     sys.stderr.flush()
     os.kill(os.getpid(), 9)
+if mode.startswith("pages "):
+    sys.stderr.write(f"start: {{args[-1]}} ({{mode[6:]}} pages)\\n")
+if mode == "long":
+    import os, time
+    open({PID!r}, "w").write(str(os.getpid()))
+    sys.stderr.write(f"start: {{args[-1]}} (300 pages)\\n")
+    sys.stderr.flush()
+    time.sleep(60)
 if mode == "garbage":
     open(out, "w").write("{{}}")
 else:
@@ -66,7 +76,10 @@ os.chmod(FAKE, os.stat(FAKE).st_mode | stat.S_IXUSR)
 os.environ["DOCLING_RS_BIN"] = FAKE
 
 sys.path.insert(0, HERE)
+import documents  # noqa: E402
 import server  # noqa: E402
+from test_documents import NOTES, boxes, kind_of_main, with_macros  # noqa: E402
+from test_gaps import CATALOG, PAGE, notes, pdf, ppt  # noqa: E402
 
 from docling_core.types.doc import (  # noqa: E402
     BoundingBox,
@@ -74,11 +87,14 @@ from docling_core.types.doc import (  # noqa: E402
     DocItemLabel,
     DoclingDocument,
     Formatting,
+    GroupLabel,
     ImageRef,
+    PictureMeta,
     ProvenanceItem,
     Size,
     TableCell,
     TableData,
+    TabularChartMetaField,
 )
 
 
@@ -243,6 +259,222 @@ class Page(unittest.TestCase):
         md = convert("deep.docx", doc)[0]["markdown"]
         self.assertIn("###### Deep", md)
         self.assertNotIn("####### ", md)
+
+
+class Warnings(unittest.TestCase):
+    def said(self, name, doc, **kw):
+        return convert(name, doc, **kw)[0]["warnings"]
+
+    def test_nothing_left_out(self):
+        self.assertEqual(self.said("hedge.pdf", page_document()), [])
+
+    def test_pages(self):
+        doc = page_document()
+        doc.add_page(page_no=2, size=Size(width=600, height=800))
+        doc.add_page(page_no=4, size=Size(width=600, height=800))
+        doc.add_text(DocItemLabel.TEXT, "The last page", prov=prov(4, 50, 50, 300, 70))
+        self.assertEqual(self.said("hedge.pdf", doc, mode="pages 5"), [
+            "left out: pages 3, 5, which could not be read",
+            "nothing found on page 2: blank, or not readable",
+        ])
+        self.assertEqual(self.said("hedge.pdf", doc, mode="pages 5", max_pages=2, ocr=False), [
+            "nothing found on page 2: blank, or not readable without ocr, which is off",
+        ])
+        self.assertEqual(self.said("hedge.docx", doc), [])
+
+    def test_a_picture_without_a_file(self):
+        doc = page_document()
+        doc.add_picture(prov=prov(1, 50, 500, 400, 600))
+        self.assertEqual(self.said("hedge.pdf", doc), ["left out: 1 picture or drawing that could not become an image file"])
+        self.assertEqual(self.said("hedge.pdf", doc, pictures=False), [])
+
+    def test_a_chart_whose_numbers_are_a_table(self):
+        doc = page_document()
+        chart = TableData(num_rows=1, num_cols=1, table_cells=[TableCell(text="3.5", start_row_offset_idx=0, end_row_offset_idx=1, start_col_offset_idx=0, end_col_offset_idx=1)])
+        doc.add_picture(prov=prov(1, 50, 500, 400, 600)).meta = PictureMeta(tabular_chart=TabularChartMetaField(chart_data=chart))
+        self.assertEqual(self.said("hedge.pdf", doc), [])
+
+    def test_a_page_docling_rs_does_not_find(self):
+        doc = page_document()
+        doc.add_page(page_no=2, size=Size(width=600, height=800))
+        doc.add_picture(image=picture(), prov=prov(2, 50, 50, 300, 70))
+        data = pdf(CATALOG, (2, b"<</Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R]>>"), (3, PAGE), (5, PAGE), (6, PAGE))
+        doc.add_page(page_no=3, size=Size(width=600, height=800))
+        result = convert("hedge.pdf", doc, mode="pages 3", max_pages=None, data=data)[0]
+        # The pages keep the numbers they have in the file.
+        self.assertEqual(result["warnings"], ["left out: page 2, which could not be read", "nothing found on page 4: blank, or not readable"])
+        self.assertEqual([p["page"] for p in result["pictures"]], [1, 3])
+
+    def test_the_form_of_a_pdf(self):
+        fields = b"<</Subtype /Widget /FT /Tx /V (%s)>>"
+        data = pdf(CATALOG, (2, b"<</Type /Pages /Kids [3 0 R]>>"), (3, b"<</Type /Page /Annots [4 0 R 5 0 R]>>"), (4, fields % b"Top  shoot"), (5, fields % b"Marigold"))
+        self.assertEqual(self.said("form.pdf", page_document(), data=data), ["left out: the values of 2 form fields, which docling-rs does not read in a pdf"])
+        # Printed flat, its values are in the text.
+        self.assertEqual(self.said("form.pdf", page_document(), data=data.replace(b"Marigold", b"Old wood")), [])
+
+    def test_the_notes_of_a_ppt(self):
+        data = ppt({1: notes("Thank the volunteers")})
+        slides = {"notes": True, "slide_label": "Slide", "notes_label": "Notes"}
+        self.assertEqual(self.said("beds.ppt", page_document(), data=data, slides=slides), ["left out: the speaker notes of 1 slide, which docling-rs does not read in a ppt"])
+        self.assertEqual(self.said("beds.ppt", page_document(), data=data, slides={**slides, "notes": False}), [])
+
+    def test_a_pdf_without_pages(self):
+        with self.assertRaisesRegex(server.ConvertError, "hedge.pdf has no pages"):
+            self.said("hedge.pdf", DoclingDocument(name="hedge"), mode="pages 0")
+
+    def test_comments(self):
+        doc = page_document()
+        group = doc.add_group(label=GroupLabel.COMMENT_SECTION, name="comment-0", content_layer=ContentLayer.NOTES)
+        doc.add_text(DocItemLabel.TEXT, "Which frost?", parent=group, content_layer=ContentLayer.NOTES)
+        self.assertEqual(self.said("hedge.docx", doc), ["left out: 1 comment"])
+
+
+class Limit(unittest.TestCase):
+    """A PDF of more pages than the plugin converts is refused, not cut."""
+
+    WORDS = ("has 300 pages, more than the 200 converted at most (CONVERT_MAX_PAGES): "
+             "split it, raise the limit, or ask for the first ones with max_pages")
+
+    def call(self, mode, **settings):
+        prepare(page_document(), mode)
+        f = {"name": "manual.pdf", "data": base64.b64encode(b"%PDF-1.4").decode()}
+        return asyncio.run(server.call_tool("convert", {"file": f, **settings}))
+
+    def test_refused_before_it_is_read(self):
+        start = time.monotonic()
+        r = self.call("long")
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertTrue(r.is_error)
+        self.assertEqual(r.content[0].text, "manual.pdf " + self.WORDS)
+        with open(PID) as f, self.assertRaises(ProcessLookupError):
+            os.kill(int(f.read()), 0)
+        self.assertNotIn("--pages", argv())
+
+    def test_refused_when_it_ends_at_once(self):
+        self.assertEqual(self.call("pages 300").content[0].text, "manual.pdf " + self.WORDS)
+
+    def test_the_first_pages_when_asked(self):
+        r = self.call("pages 1", max_pages=20)
+        self.assertFalse(r.is_error, r.content)
+        self.assertEqual(argv()[argv().index("--pages") + 1], "1-20")
+        # More than the limit is as not asked.
+        self.assertEqual(self.call("pages 300", max_pages=250).content[0].text, "manual.pdf " + self.WORDS)
+
+    def test_up_to_the_limit(self):
+        self.assertFalse(self.call("pages 200").is_error)
+
+
+class TrackedChanges(unittest.TestCase):
+    """The text as with all changes accepted, as docling gives it."""
+
+    def test_what_docling_rs_is_asked(self):
+        ole = server.OLE_MAGIC + b"..."
+        for name, data in (("hedge.doc", ole), ("hedge.docx", NOTES), ("hedge.odt", b"PK"), ("hedge.rtf", ole)):
+            convert(name, page_document(), data=data)
+            got = argv()
+            self.assertEqual(got[got.index("--track-changes") + 1], "accept", name)
+        convert("hedge.pdf", page_document())
+        self.assertNotIn("--track-changes", argv())
+
+    def test_an_rtf_whatever_its_name(self):
+        for name in ("hedge.rtf", "hedge.doc"):
+            result, _ = convert(name, page_document(), data=rb"{\rtf1 Cut in {\deleted April{\footnote Or May.}}{\revised March}}")
+            self.assertEqual(argv()[-1].rsplit(".", 1)[-1], "rtf")
+            with open(GIVEN, "rb") as f:
+                self.assertEqual(f.read(), rb"{\rtf1 Cut in {\deleted }{\revised March}}")
+            self.assertEqual(result["warnings"], [])
+
+    def test_an_rtf_that_takes_too_long(self):
+        data = rb"{\rtf1 Cut in {\deleted April}{\revised March}}"
+        with mock.patch.object(server.gaps, "SECONDS", -1):
+            result, _ = convert("hedge.rtf", page_document(), data=data)
+        with open(GIVEN, "rb") as f:
+            self.assertEqual(f.read(), data)
+        self.assertEqual(result["warnings"], ["the tracked changes took too long to read: text they deleted may be here"])
+
+
+class Notes(unittest.TestCase):
+    def document(self, *notes: str) -> DoclingDocument:
+        doc = DoclingDocument(name="hedge")
+        doc.add_heading(f"Hedge{documents._mark('1')}")
+        doc.add_text(DocItemLabel.TEXT, "Cut in March.")
+        for text in notes:
+            doc.add_text(DocItemLabel.FOOTNOTE, text, content_layer=ContentLayer.FURNITURE)
+        return doc
+
+    def test_a_docx(self):
+        result, _ = convert("hedge.docx", self.document(documents._mark("1") + "Any hedge."), data=NOTES)
+        self.assertEqual(result["markdown"], "## Hedge[^1]\n\nCut in March.\n\n[^1]: Any hedge.\n")
+        self.assertEqual((result["title"], result["warnings"]), ("Hedge", []))
+        with zipfile.ZipFile(GIVEN) as z:
+            self.assertIn(documents._mark("e1").encode(), z.read("word/document.xml"))
+
+    def test_with_macros_and_a_template(self):
+        """docling-rs is given a plain docx, without the macros."""
+        for name, data in (("hedge.docm", with_macros(NOTES)), ("hedge.dotx", kind_of_main(NOTES, documents.WORD_MAIN[2]))):
+            result, _ = convert(name, self.document(documents._mark("1") + "Any hedge."), data=data)
+            self.assertIn("[^1]: Any hedge.", result["markdown"])
+            self.assertTrue(argv()[-1].endswith("/hedge.docx"), argv()[-1])
+            with zipfile.ZipFile(GIVEN) as z:
+                self.assertIn(documents.WORD_MAIN[0].encode(), z.read("[Content_Types].xml"))
+                self.assertNotIn("word/vbaProject.bin", z.namelist())
+
+    def test_a_doc(self):
+        """docling-rs gives the notes of a doc or an odt without their
+        places."""
+        result, _ = convert("hedge.doc", self.document("Any hedge."), data=b"\xd0\xcf")
+        self.assertTrue(result["markdown"].endswith("Cut in March.\n\n[^1]\n\n[^1]: Any hedge.\n"), result["markdown"])
+        self.assertEqual(result["warnings"], ["1 footnote or endnote called at the end of the text: its place is not known"])
+
+    def test_an_rtf(self):
+        data = rb"{\rtf1 {\*\ftnsep -}Cut{\footnote In March.} it{\footnote\ftnalt Now.}\par}"
+        result, _ = convert("hedge.rtf", self.document(), data=data)
+        self.assertEqual(result["warnings"], ["left out: 2 footnotes or endnotes, which docling-rs does not read in an rtf"])
+        self.assertEqual(convert("hedge.rtf", self.document(), data=rb"{\rtf1 Cut}")[0]["warnings"], [])
+
+
+class ImageAsPdf(unittest.TestCase):
+    def given(self, name: str, **settings) -> bytes:
+        prepare(page_document())
+        buf = io.BytesIO()
+        Image.new("L", (80, 120), 255).save(buf, "PNG" if name.endswith("png") else "JPEG")
+        f = {"name": name, "data": base64.b64encode(buf.getvalue()).decode()}
+        r = asyncio.run(server.call_tool("convert", {"file": f, **settings}))
+        self.assertFalse(r.is_error, r.content)
+        with open(GIVEN, "rb") as g:
+            return g.read()
+
+    def test_a_scan_goes_as_it_is(self):
+        self.assertTrue(self.given("scan.jpg").startswith(b"\xff\xd8"))
+        self.assertTrue(self.given("scan.png", image_as_pdf=False).startswith(b"\x89PNG"))
+
+    def test_as_the_page_of_a_pdf_when_asked(self):
+        for name in ("scan.jpg", "scan.jpeg", "scan.png"):
+            self.assertEqual(boxes(self.given(name, image_as_pdf=True)), [(561, 842)])
+
+
+class Tiff(unittest.TestCase):
+    """docling-rs reads the first page of a TIFF alone: it is given a PDF."""
+
+    def convert(self, pages: int, **kw):
+        buf = io.BytesIO()
+        Image.new("1", (80, 120), 1).save(buf, "TIFF", save_all=True, append_images=[Image.new("L", (80, 120), 255)] * (pages - 1))
+        result, _ = convert("scan.tiff", page_document(), mode=f"pages {min(pages, kw.get('max_pages') or pages)}", data=buf.getvalue(), **kw)
+        with open(GIVEN, "rb") as f:
+            return result, f.read()
+
+    def test_every_page(self):
+        result, given = self.convert(3, max_pages=None)
+        self.assertTrue(given.startswith(b"%PDF-"))
+        self.assertEqual(boxes(given), [(561, 842)] * 3)
+        self.assertEqual(result["warnings"], ["left out: pages 2-3, which could not be read"])
+
+    def test_the_first_ones(self):
+        self.assertEqual(len(boxes(self.convert(3, max_pages=1)[1])), 1)
+
+    def test_past_the_limit(self):
+        with mock.patch.object(server, "MAX_PAGES", 2), self.assertRaisesRegex(server.ConvertError, "^scan.tiff has 3 pages, more than the 2 converted"):
+            self.convert(3, max_pages=None)
 
 
 class Slides(unittest.TestCase):

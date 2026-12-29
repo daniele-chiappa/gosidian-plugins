@@ -70,7 +70,7 @@ COPY --from=engine /app/.models /models
 # The licenses of what the image holds (THIRD_PARTY_NOTICES.md).
 COPY licenses/ THIRD_PARTY_NOTICES.md /licenses/
 
-COPY server.py browser.py /app/
+COPY server.py documents.py gaps.py browser.py /app/
 COPY --from=page /page /app/browser
 ARG VERSION=dev
 ARG REVISION=

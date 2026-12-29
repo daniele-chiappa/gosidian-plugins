@@ -32,7 +32,8 @@ come from the environment:
 GOSIDIAN_PLUGIN_TOKEN  the bearer token gosidian sends ("" for none)
 CONVERT_MAX_BYTES      the largest document sent in base64, default 20 MiB
 CONVERT_MAX_REF_BYTES  the largest document fetched by reference, default 512 MiB
-CONVERT_MAX_PAGES      the most pages of a PDF converted, default 200
+CONVERT_MAX_PAGES      the most pages of a PDF converted, default 200: a longer
+                       one fails, unless max_pages asks for its first
 CONVERT_WORKERS        conversions at once, default 1
 CONVERT_TIMEOUT        seconds docling-rs may take on a document, default 900
 DOCLING_RS_BIN         the binary, default docling-rs on the PATH
@@ -54,10 +55,10 @@ import contextlib
 import contextvars
 import hashlib
 import hmac
-import html
 import io
 import json
 import logging
+import mmap
 import os
 import pathlib
 import re
@@ -83,8 +84,11 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 import browser
+import documents
+import gaps
+from documents import ConvertError, md_line, md_text, one_line
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.3.0")
+VERSION = os.environ.get("PLUGIN_VERSION", "0.4.0")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("CONVERT_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("CONVERT_MAX_REF_BYTES", str(512 << 20)))
@@ -102,12 +106,16 @@ log = logging.getLogger("gosidian-docling-rs")
 KINDS = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "docm": "application/vnd.ms-word.document.macroEnabled.12",
+    "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "html": "text/html",
     "png": "image/png",
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
     "doc": "application/msword",
     "rtf": "application/rtf",
     "odt": "application/vnd.oasis.opendocument.text",
@@ -119,7 +127,7 @@ KINDS = {
 
 # The pages docling.rs lays out with its models: they keep the text inside
 # their pictures, and a PDF's can be cut to the first ones.
-PAGED = {"pdf", "png", "jpg", "jpeg"}
+PAGED = {"pdf", "png", "jpg", "jpeg", "tif", "tiff"}
 
 # docling.rs writes files beside a document's under its name and some more,
 # and a file's name holds 255 bytes: a longer one goes to it by another.
@@ -149,10 +157,12 @@ CONVERT_SETTINGS = {
         "file": {"type": "string", "description": "The document, a vault path: an attachment of the project, or a file of its IN folder."},
         "ocr": {"type": "boolean", "default": True, "description": "Read the text of scanned pages and pictures."},
         "pictures": {"type": "boolean", "default": True, "description": "Give back the pictures as PNG files."},
-        "max_pages": {"type": "integer", "description": f"A PDF: convert the first pages only (at most {MAX_PAGES})."},
+        "max_pages": {"type": "integer", "description": f"A PDF or a TIFF: convert the first pages only (at most {MAX_PAGES})."},
         "images_scale": {"type": "number", "default": 2.0, "description": "The pictures' scale, 1 = 72 dpi."},
         "picture_text": {"type": "boolean", "default": True,
                          "description": "The text found inside a picture of a page (pictograms and their labels, a diagram's words) right under it, a line for each block, in reading order."},
+        "image_as_pdf": {"type": "boolean", "default": False,
+                         "description": "A PNG or a JPG: read as the page of a PDF, which keeps more of the columns of a scanned table."},
         "slides": {"type": "boolean", "default": True,
                    "description": "Presentations (pptx, ppt, odp) slide by slide: a section per slide, titled by its title or its first line, with its speaker notes; footers and pictures on more than half the slides left out."},
         "notes": {"type": "boolean", "default": True, "description": "With slides: a slide's speaker notes under it."},
@@ -175,6 +185,8 @@ CONVERT_OUTPUT = {
                 "properties": {"name": {"type": "string"}, "page": {"type": "integer"}, "caption": {"type": "string"}},
             },
         },
+        "warnings": {"type": "array", "items": {"type": "string"},
+                     "description": f"What the markdown leaves out, in words, at most {documents.WARNINGS_MAX}: pages that could not be read or gave nothing, hidden sheets, slides and text, comments, pictures without a file. Empty when nothing was."},
         "engine": {"type": "string", "description": "The docling-rs that read it, as it names itself."},
     },
 }
@@ -183,7 +195,7 @@ MANIFEST = {
     "name": "docling-rs",
     "version": VERSION,
     "gosidian": 1,
-    "description": "Documents (" + ", ".join(sorted(k.upper() for k in KINDS if k != "jpeg")) + ") to markdown with docling.rs, with the pictures they hold as PNG files.",
+    "description": "Documents (" + ", ".join(sorted(k.upper() for k in KINDS if k not in ("jpeg", "tif"))) + ") to markdown with docling.rs, with the pictures they hold as PNG files.",
     "nodes": [
         {
             "name": "convert",
@@ -224,16 +236,13 @@ CONVERT_TOOL_INPUT = {
         "max_pages": {"type": "integer", "minimum": 1},
         "images_scale": {"type": "number", "minimum": 0.5, "maximum": 4},
         "picture_text": {"type": "boolean"},
+        "image_as_pdf": {"type": "boolean"},
         "slides": {"type": "boolean"},
         "notes": {"type": "boolean"},
         "slide_label": {"type": "string", "maxLength": 40},
         "notes_label": {"type": "string", "maxLength": 40},
     },
 }
-
-
-class ConvertError(Exception):
-    """A document the plugin cannot convert, said to the caller."""
 
 
 _slots = anyio.Semaphore(WORKERS)
@@ -254,12 +263,18 @@ def engine_version() -> str:
 
 # The folder of a zip that says which Office document it is.
 OFFICE_FOLDERS = {"word/": "docx", "xl/": "xlsx", "ppt/": "pptx"}
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
 def office_kind(path: pathlib.Path, ext: str) -> str:
     """The kind of an Office document by what it holds, ext for any other
     file: docling.rs goes by the name, and reads nothing in a workbook named
-    .docx."""
+    .docx. A docm and a dotx are a docx, and an rtf is often called .doc."""
+    ext = "docx" if ext in ("docm", "dotx") else ext
+    if ext in ("doc", "rtf"):
+        with open(path, "rb") as f:
+            head = f.read(8)
+        return "rtf" if head.startswith(b"{\\rtf") else "doc" if head == OLE_MAGIC else ext
     if ext not in OFFICE_FOLDERS.values():
         return ext
     try:
@@ -275,14 +290,17 @@ def office_kind(path: pathlib.Path, ext: str) -> str:
 _left: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("left", default=None)
 
 
-def run_engine(cmd: list[str], into: str) -> subprocess.CompletedProcess:
-    """subprocess.run within TIMEOUT, killed too when who asked went away."""
+def run_engine(cmd: list[str], into: str, watch) -> subprocess.CompletedProcess:
+    """subprocess.run within TIMEOUT, killed too when who asked went away, or
+    when watch, called with what it said so far, raises."""
     left, end = _left.get(), time.monotonic() + TIMEOUT
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=into) as p:
+    said = pathlib.Path(into) / "docling-rs.log"
+    with open(said, "wb") as log_file, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log_file, text=True, cwd=into) as p:
         while True:
             try:
-                out, err = p.communicate(timeout=0.5)
-                return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+                watch(said.read_text("utf-8", "replace"))
+                out, _ = p.communicate(timeout=0.5)
+                return subprocess.CompletedProcess(cmd, p.returncode, out, said.read_text("utf-8", "replace"))
             except subprocess.TimeoutExpired:
                 gone = left is not None and left.is_set()
                 if not gone and time.monotonic() < end:
@@ -297,12 +315,51 @@ def run_engine(cmd: list[str], into: str) -> subprocess.CompletedProcess:
                 raise
 
 
-def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, scale: float, into: str):
+# What docling-rs says when it starts on a PDF.
+_PAGES = re.compile(r"^start: .* \((\d+) pages?\)$", re.M)
+
+
+def unread_notes(rtf: pathlib.Path) -> list[str]:
+    """What to say of the notes of an RTF, which docling-rs passes over."""
+    with open(rtf, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        n = sum(1 for _ in re.finditer(rb"\\footnote(?![a-z])", data))
+    return [f"left out: {n} {'footnote or endnote' if n == 1 else 'footnotes or endnotes'}, which docling-rs does not read in an rtf"] if n else []
+
+
+def pages_said(said: str) -> int | None:
+    m = _PAGES.search(said)
+    return int(m.group(1)) if m else None
+
+
+def too_many(name: str, pages: int) -> ConvertError:
+    return ConvertError(f"{name} has {pages} pages, more than the {MAX_PAGES} converted at most "
+                        "(CONVERT_MAX_PAGES): split it, raise the limit, or ask for the first ones with max_pages")
+
+
+def paged_image(path: pathlib.Path, name: str, into: str, max_pages: int | None) -> pathlib.Path:
+    """The pages of an image as a PDF in the folder into: docling-rs reads a
+    TIFF's first one alone, and loses columns of a table scanned as a PNG or
+    a JPG that it finds in the same scan in a PDF."""
+    first = max_pages or MAX_PAGES
+    pages, _ = documents.image_pages(path, name, first)
+    if max_pages is None and pages > MAX_PAGES:
+        raise too_many(name, pages)
+    return documents.image_pdf(path, name, into, min(pages, first))
+
+
+def engine_document(path: pathlib.Path, name: str, ext: str, ocr: bool, max_pages: int | None, scale: float, into: str):
     """The document as docling.rs reads it: docling's JSON, its pictures
-    inside, loaded as a DoclingDocument. One process per document, which
-    ends with it: the models' memory goes back, and a document that breaks
-    the reader breaks nothing else."""
+    inside, loaded as a DoclingDocument; and the pages of a PDF, None when
+    docling-rs did not say. Without max_pages a PDF past MAX_PAGES fails,
+    before its first page is read. One process per document, which ends
+    with it: the models' memory goes back, and a document that breaks the
+    reader breaks nothing else."""
     from docling_core.types.doc import DoclingDocument
+
+    def within(said: str) -> None:
+        pages = pages_said(said)
+        if max_pages is None and pages and pages > MAX_PAGES:
+            raise too_many(name, pages)
 
     out = pathlib.Path(into) / "docling-rs.json"
     given = path
@@ -312,23 +369,28 @@ def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, sca
     cmd = [BINARY, "--to", "json", "--images", "embedded", "--no-progress", "--images-scale", f"{scale:g}", "--output-file", str(out)]
     if not ocr:
         cmd.append("--no-ocr")
-    if ext == "pdf":
+    if ext == "pdf" and max_pages:
         cmd += ["--pages", f"1-{max_pages}"]
+    if ext in ("doc", "docx", "odt"):
+        # Of tracked changes the text as it would be with all accepted, as
+        # docling reads it: alone, docling-rs keeps what a doc has deleted.
+        cmd += ["--track-changes", "accept"]
     cmd.append(str(given))
     try:
-        r = run_engine(cmd, into)
+        r = run_engine(cmd, into, within)
+        within(r.stderr)
     except subprocess.TimeoutExpired:
-        raise ConvertError(f"{path.name}: docling-rs took more than {TIMEOUT} s (CONVERT_TIMEOUT)") from None
+        raise ConvertError(f"{name}: docling-rs took more than {TIMEOUT} s (CONVERT_TIMEOUT)") from None
     except OSError as e:
         raise ConvertError(f"docling-rs does not run ({e})") from None
     if r.returncode == -signal.SIGKILL:
-        raise ConvertError(f"{path.name}: docling-rs was killed at work, most likely for want of memory: the document "
+        raise ConvertError(f"{name}: docling-rs was killed at work, most likely for want of memory: the document "
                            "needs more than the plugin's container has")
     if r.returncode != 0 or not out.is_file():
         # Its last error, without the folder and the lines on its progress.
         said = one_line(r.stderr or r.stdout)
         said = said.rsplit(" error: ", 1)[-1].removeprefix("error: ").removeprefix(f"{given}: ")[-300:]
-        raise ConvertError(f"docling-rs could not convert {path.name} (exit {r.returncode}: {said})")
+        raise ConvertError(f"docling-rs could not convert {name} (exit {r.returncode}: {said})")
     try:
         data = json.loads(out.read_bytes())
         # docling.rs follows docling's main: a schema one step ahead of the
@@ -337,9 +399,9 @@ def engine_document(path: pathlib.Path, ext: str, ocr: bool, max_pages: int, sca
         if _version_key(data.get("version")) > _version_key(ours):
             data["version"] = ours
         tracks_as_pictures(data)
-        return DoclingDocument.model_validate(data)
+        return DoclingDocument.model_validate(data), pages_said(r.stderr)
     except Exception as e:
-        raise ConvertError(f"{path.name}: what docling-rs wrote is not a document docling-core reads ({type(e).__name__}: {one_line(str(e))[:200]})") from None
+        raise ConvertError(f"{name}: what docling-rs wrote is not a document docling-core reads ({type(e).__name__}: {one_line(str(e))[:200]})") from None
 
 
 def tracks_as_pictures(data: dict) -> None:
@@ -362,16 +424,6 @@ def tracks_as_pictures(data: dict) -> None:
 
 def _version_key(v) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:3])
-
-
-def one_line(text: str) -> str:
-    return " ".join((text or "").split())
-
-
-def md_text(text: str) -> str:
-    """A slide's title or a line of its notes in markdown, escaped as docling
-    escapes the text it writes."""
-    return html.escape(re.sub(r"(?<!\\)_", r"\_", one_line(text)), quote=False)
 
 
 def slide_placeholders(source) -> dict[int, set[str]]:
@@ -453,19 +505,6 @@ def slides_markdown(doc, source, notes: bool, slide_label: str, notes_label: str
                 lines[0] = f"**{md_text(notes_label)}**: {lines[0]}"
             out.append("\n>\n".join("> " + x for x in lines))
     return "\n\n".join(out), next((t for t in titles.values() if t), "")
-
-
-def md_line(text: str) -> str:
-    """A line of a picture's text in markdown: escaped as docling escapes
-    its text, and not read as a heading, a list item or a rule."""
-    s = md_text(text)
-    m = re.match(r"(#{1,6}|[-+*]|\d{1,9}[.)])(?=\s|$)", s)
-    if m:
-        mark = m.group(1)
-        s = (mark[:-1] + "\\" + mark[-1] if mark[0].isdigit() else "\\" + mark) + s[len(mark):]
-    elif re.fullmatch(r"[-=_*](?: *[-=_*]){2,}", s):
-        s = "\\" + s
-    return s
 
 
 def _xy_gaps(boxes: list, lo: int, hi: int) -> tuple[list, list[float]]:
@@ -651,18 +690,40 @@ def strip_indents(doc) -> None:
                 item.text = item.text.lstrip()
 
 
-def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_pages: int, scale: float, into: str, slides: dict | None = None, picture_text: bool = True) -> tuple[dict, list[tuple[str, bytes]]]:
+def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_pages: int | None, scale: float, into: str, slides: dict | None = None, picture_text: bool = True, image_as_pdf: bool = False) -> tuple[dict, list[tuple[str, bytes]]]:
     """Converts one document, a file named as it: the structured result and
     the picture files. slides, for a presentation, holds slides_markdown's
     notes, slide_label and notes_label. picture_text writes the text inside
-    a picture of a page (a PDF's, an image's) under it."""
+    a picture of a page (a PDF's, an image's) under it. image_as_pdf reads a
+    PNG or a JPG as the page of a PDF."""
     from docling_core.types.doc import ContentLayer, ImageRefMode, PictureItem, TableItem
 
     ext = name.rsplit(".", 1)[-1].lower()
-    doc = engine_document(path, office_kind(path, ext), ocr, max_pages, scale, into)
+    kind = office_kind(path, ext)
+    given = path
+    if kind == "docx":
+        # Its macros, if any, are not even handed over.
+        given = documents.mark_notes(documents.plain_word(path, into) or path, into)
+    elif kind in ("tif", "tiff") or image_as_pdf and kind in ("png", "jpg", "jpeg"):
+        given, kind = paged_image(path, name, into, max_pages), "pdf"
+    elif kind == "rtf":
+        given, of_changes = gaps.accepted_rtf(path, into)
+    doc, count = engine_document(given, name, kind, ocr, max_pages, scale, into)
+    if count == 0:
+        raise ConvertError(f"{name} has no pages")
+    of_pdf = gaps.pdf_gaps(path) if ext == "pdf" else gaps.PdfGaps()
+    count = gaps.renumbered(doc, of_pdf, count)
 
     flatten_deep_headings(doc)
     strip_indents(doc)
+    said = documents.left_out(doc)
+    if ext in PAGED:
+        asked = min(count or max(doc.pages, default=0), max_pages or MAX_PAGES)
+        said += documents.lost_pages(doc, asked, ocr=ocr) + gaps.unread_fields(doc, of_pdf, asked)
+    if kind == "rtf":
+        said += of_changes + unread_notes(given)
+    if kind == "ppt" and slides and slides["notes"]:
+        said += gaps.unread_ppt_notes(path)
     title = None
     if slides is not None and doc.pages:
         md, title = slides_markdown(doc, path, **slides)
@@ -675,7 +736,7 @@ def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_p
     paged = picture_text and ext in PAGED
     files: list[tuple[str, bytes]] = []
     shown: list[dict] = []
-    tables = 0
+    tables = dropped = 0
     parts = md.split(PLACEHOLDER)
     out = [parts[0]]
     n = 0
@@ -687,7 +748,7 @@ def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_p
         if n + 1 >= len(parts):
             break  # a picture the markdown does not show
         n += 1
-        caption = item.caption_text(doc) or ""
+        caption = documents.unmarked(item.caption_text(doc))
         ref = ""
         done = "".join(out)
         in_cell = done[done.rfind("\n") + 1 :].lstrip().startswith("|")
@@ -698,7 +759,9 @@ def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_p
             # document): the document comes out without that file.
             log.warning("a picture of %s could not be read: %s", name, type(e).__name__)
             img = None
-        if img is not None:
+        if img is None:
+            dropped += pictures and documents.missed(item)
+        else:
             fname = f"fig-{len(files) + 1}.png"
             buf = io.BytesIO()
             # Pillow 13 no longer clips a 32-bit image to 16 bits in a PNG:
@@ -735,12 +798,17 @@ def convert_sync(name: str, path: pathlib.Path, ocr: bool, pictures: bool, max_p
             if label is not None and str(getattr(label, "value", label)) in ("title", "section_header"):
                 title = getattr(item, "text", None)
                 break
+    md = re.sub(r"\n{3,}", "\n\n", "".join(out)).strip() + "\n"
+    if ext not in PAGED:
+        md, notes_said = documents.place_notes(md, *documents.take_notes(doc))
+        said += notes_said
     return {
-        "markdown": re.sub(r"\n{3,}", "\n\n", "".join(out)).strip() + "\n",
-        "title": title or "",
+        "markdown": md,
+        "title": documents.unmarked(title),
         "pages": len(doc.pages),
         "tables": tables,
         "pictures": shown,
+        "warnings": documents.bounded(said + documents.lost_pictures(dropped)),
         "engine": engine_version(),
     }, files
 
@@ -892,11 +960,14 @@ async def call_tool(name: str, arguments: dict):
             fname, data = decode_file(arguments)
             path = pathlib.Path(tmp) / fname
             path.write_bytes(data)
-        max_pages = min(int(arguments.get("max_pages") or MAX_PAGES), MAX_PAGES)
+        # Within the limit, the first pages; past it, as if not asked.
+        max_pages = int(arguments.get("max_pages") or 0)
+        max_pages = max_pages if 0 < max_pages <= MAX_PAGES else None
         ocr = bool(arguments.get("ocr", True))
         pictures = bool(arguments.get("pictures", True))
         scale = float(arguments.get("images_scale") or 2.0)
         picture_text = arguments.get("picture_text") is not False
+        image_as_pdf = arguments.get("image_as_pdf") is True
         ext = fname.rsplit(".", 1)[-1].lower()
         # A presentation goes slide by slide, with its notes.
         slides = None
@@ -906,12 +977,12 @@ async def call_tool(name: str, arguments: dict):
                 got = arguments.get(key)
                 slides[key] = got[:40] if isinstance(got, str) else default
         async with _slots:
-            result, files = await anyio.to_thread.run_sync(convert_sync, fname, path, ocr, pictures, max_pages, scale, tmp, slides, picture_text)
+            result, files = await anyio.to_thread.run_sync(convert_sync, fname, path, ocr, pictures, max_pages, scale, tmp, slides, picture_text, image_as_pdf)
     except ConvertError as e:
         return tool_error(str(e))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    log.info("converted %s: %d pages, %d pictures", fname, result["pages"], len(files))
+    log.info("converted %s: %d pages, %d pictures, %d warnings", fname, result["pages"], len(files), len(result["warnings"]))
     content: list[types.ContentBlock] = [types.TextContent(type="text", text=result["markdown"])]
     for fn, blob in files:
         content.append(

@@ -54,9 +54,10 @@ of it, and each new one is measured before the plugin takes it.
 | `file` | required | the document, a vault path: an attachment or a file of the IN folder |
 | `ocr` | `true` | read the text of scanned pages and pictures |
 | `pictures` | `true` | give back the pictures as PNG files |
-| `max_pages` | 200 | a PDF: convert the first pages only |
+| `max_pages` | | a PDF or a TIFF: convert the first pages only; without it one past `CONVERT_MAX_PAGES` fails, it is not cut |
 | `images_scale` | 2.0 | the pictures' scale, 1 = 72 dpi |
 | `picture_text` | `true` | the text found inside a picture of a page (pictograms and their labels, a diagram's words) right under it |
+| `image_as_pdf` | `false` | a PNG or a JPG: read as the page of a PDF, which keeps more of the columns of a scanned table |
 | `slides` | `true` | presentations slide by slide: a section per slide, titled, with its speaker notes; footers and pictures on more than half the slides left out |
 | `notes` | `true` | with `slides`: a slide's speaker notes under it |
 | `slide_label`, `notes_label` | `Slide`, `Notes` | with `slides`: the words before a slide's number and before its notes |
@@ -66,12 +67,34 @@ has one PDF reader, which reads a text drawn twice for its shadow once, and
 there is no LibreOffice to choose a way through.
 
 Output: `markdown` (a picture is `![caption](fig-N.png)`), `title`,
-`pages`, `tables`, `pictures` (`name`, `page`, `caption`), `engine` (the
-docling-rs that read it), and from gosidian `files` (`name`, `path`,
-`mime`, `markdown`).
+`pages`, `tables`, `pictures` (`name`, `page`, `caption`), `warnings`,
+`engine` (the docling-rs that read it), and from gosidian `files` (`name`,
+`path`, `mime`, `markdown`).
 
-Formats: pdf, docx, doc, rtf, odt, xlsx, xls, ods, pptx, ppt, odp, html,
-png, jpg.
+**Footnotes and endnotes** of a docx are markdown's: `[^1]` where the text
+calls one, `[^e1]` for an endnote, and their text at the end, `[^1]: …`.
+docling-rs does not say where a doc or an odt calls its own: they are
+called at the end of the text, and `warnings` says so. It does not read
+those of an rtf, which `warnings` counts.
+
+**Tracked changes** of a docx, a doc, an odt or an rtf are read as accepted:
+the text they add, not the text they delete. An rtf whose changes take more
+than a few seconds to read is converted as it is, and `warnings` says so.
+
+**What is left out** comes in `warnings`, a few short lines: the pages of a
+PDF or a picture that could not be read, or gave nothing (a blank page does
+too), the values of a PDF's form and the speaker notes of a ppt, which
+docling-rs does not read, the hidden sheets, slides and text, the comments,
+the pictures and drawings that could not become an image file (not a chart
+whose numbers are there as a table). Empty, nothing was. What a setting leaves out
+is not said (the pages past `max_pages`, the pictures with `pictures:
+false`, the lines on more than half the slides), nor headers and footers.
+
+Formats: pdf, docx, docm, dotx, doc, rtf, odt, xlsx, xls, ods, pptx, ppt,
+odp, html, png, jpg, tiff. The macros of a docm are neither run nor read:
+docling-rs gets a docx without them. A TIFF, a fax or a scan of many pages,
+goes to docling-rs as a PDF of its pages: alone it reads the first.
+`max_pages` and `CONVERT_MAX_PAGES` count them as a PDF's.
 
 ## How it works
 
@@ -110,12 +133,19 @@ Everything else keeps asking for the token.
 It takes `docx`, `xlsx`, `pptx` and PDFs that hold text. The models stay on
 the server, and what they do stays with them:
 
-- **Office documents** come out as `docling-rs.convert` gives them, but for
-  the charts and metafiles, which have no picture in the browser: the page
-  counts what is missing.
+- **Office documents** come out as `docling-rs.convert` gives them, a docx's
+  footnotes too, but for the charts and metafiles, which have no picture in
+  the browser: the page counts what is missing.
 - **A PDF** gives its text and nothing else: no heading, table or picture.
 - **A scan** is refused, and a PDF with some scanned pages says which: the
   reader is sent to the server's conversion.
+
+What else the markdown leaves out goes to the window in `warnings`, in the
+words of the server's: the hidden sheets, slides and text, the comments, the
+values of a PDF's form, a page the PDF names but does not hold. gosidian
+shows them before the note is made; one too old for them ignores them. A
+document whose text is over 1 MiB, more than a note takes, has none but for
+a presentation, a PDF and a docx with footnotes.
 
 On 67 office documents of docling.rs's own tests and of ours the words were
 the server's (median F1 1.00); on 28 text PDFs too (0.99), without their
@@ -129,7 +159,7 @@ memory for the largest we tried (a Word file of 59 MB).
 ```yaml
 services:
   docling-rs:
-    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.3.0
+    image: ghcr.io/daniele-chiappa/gosidian-docling-rs:0.4.0
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_RS_TOKEN}
     read_only: true
@@ -152,7 +182,7 @@ timeout = "30m"
 | `GOSIDIAN_PLUGIN_TOKEN` | none | the bearer token gosidian sends |
 | `CONVERT_MAX_BYTES` | 20 MiB | the largest document sent in base64 |
 | `CONVERT_MAX_REF_BYTES` | 512 MiB | the largest document fetched by reference |
-| `CONVERT_MAX_PAGES` | 200 | the most pages of a PDF converted |
+| `CONVERT_MAX_PAGES` | 200 | the most pages of a PDF converted: a longer one fails, unless `max_pages` asks for its first ones |
 | `CONVERT_WORKERS` | 1 | conversions at once |
 | `CONVERT_TIMEOUT` | 900 | seconds docling-rs may take on a document |
 | `CONVERT_PUBLIC_URL` | none | the address the browsers reach the plugin at: turns the page of the browser's conversion on |
@@ -168,7 +198,7 @@ sets the models' folder and the fonts.
 ## Tests
 
 `sh scripts/test.sh` runs `test_browser.py`, the page's
-`browser/convert.test.js` in Node, and `test_convert.py` in
+`browser/*.test.js` in Node, and `test_convert.py` and `test_gaps.py` in
 `python:3.12-slim` with the server's packages: a stand-in made by the tests
 answers as docling-rs does, with documents built with docling-core, so they
 need neither the binary nor the models.

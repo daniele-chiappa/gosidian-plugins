@@ -82,3 +82,9 @@ test('slides that do not line up with the parts stay whole', () => {
   const r = assemble('pptx', `One\n${SLIDE_BREAK}\nTwo`, { pages: pages(3), texts: [text(1, 'One')] })
   assert.equal(r.markdown, 'One\n\nTwo\n')
 })
+
+test('what else is left out comes in warnings', () => {
+  const doc = { texts: [], groups: [{ label: 'comment_section', children: [{}] }] }
+  assert.deepEqual(assemble('docx', 'A\n', doc, ['left out: a page']).warnings, ['left out: a page', 'left out: 1 comment'])
+  assert.deepEqual(assemble('xlsx', 'A\n', null).warnings, [])
+})

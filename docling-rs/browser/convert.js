@@ -1,8 +1,11 @@
 // What the page does to docling.rs's markdown, the same as server.py does on
 // the server for docling-rs.convert, as far as the browser's build allows: a
 // picture is a file named fig-N, a presentation goes slide by slide with its
-// speaker notes, no heading is deeper than markdown's sixth level. No DOM
-// and no module here: convert.test.js runs it in Node.
+// speaker notes, a Word document's footnotes come where it calls them, no
+// heading is deeper than markdown's sixth level. No DOM here:
+// convert.test.js runs it in Node.
+import { bounded, leftOut } from './gaps.js'
+import { placeNotes, takeNotes, unmarked } from './notes.js'
 
 export const KINDS = new Set(['pdf', 'docx', 'xlsx', 'pptx'])
 
@@ -66,7 +69,7 @@ export function takePictures(md) {
     out.push(md.slice(at, open))
     if (data) {
       const name = `fig-${pictures.length + 1}.${PICTURES[mime]}`
-      const alt = md.slice(open + 2, link)
+      const alt = unmarked(md.slice(open + 2, link))
       pictures.push({ name, mime, data })
       // docling.rs calls "Image" a picture without words of its own.
       out.push(`![${alt === 'Image' ? '' : alt}](${name})`)
@@ -155,13 +158,15 @@ export function thinPages(doc) {
 const plain = (s) => s.replace(/\\([_*#[\]])/g, '$1').replace(/[*`]/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim()
 
 /**
- * assemble makes what the window gets of docling.rs's markdown and, for a
- * PDF or a presentation, its JSON: { markdown, title, pages, tables,
- * thin_pages, missing_pictures, pictures: [{name, mime, data}] }, or
- * { code: 'no_text' } for a PDF with nothing to read. pages is 0 for a kind
- * that has none.
+ * assemble makes what the window gets of docling.rs's markdown and its JSON,
+ * null for a sheet or a Word document when it is not worth its size:
+ * { markdown, title, pages, tables, thin_pages, missing_pictures, warnings,
+ * pictures: [{name, mime, data}] }, or { code: 'no_text' } for a PDF with
+ * nothing to read. pages is 0 for a kind that has none. warnings are the
+ * short lines of what else the markdown leaves out: said, and what the JSON
+ * says; the thin pages and the missing pictures have fields of their own.
  */
-export function assemble(ext, md, doc) {
+export function assemble(ext, md, doc, said = []) {
   let title = ''
   let thin = []
   let pages = 0
@@ -177,14 +182,15 @@ export function assemble(ext, md, doc) {
   const taken = takePictures(md)
   const text = taken.md.replace(/^#{7,} /gm, '###### ').replace(/\n{3,}/g, '\n\n').trim()
   return {
-    markdown: `${text}\n`,
+    markdown: ext === 'docx' && doc ? placeNotes(`${text}\n`, takeNotes(doc)) : `${text}\n`,
     // docling.rs finds no heading in a PDF without its models: a line with a #
     // there is a comment of some code.
-    title: plain(title || (ext === 'pdf' ? '' : (/^#{1,6} (.+)$/m.exec(text)?.[1] ?? ''))),
+    title: plain(title || (ext === 'pdf' ? '' : unmarked(/^#{1,6} (.+)$/m.exec(text)?.[1]))),
     pages,
     tables: (text.match(/^\|(?:\s*:?-+:?\s*\|)+\s*$/gm) ?? []).length,
     thin_pages: thin,
     missing_pictures: taken.missing,
+    warnings: bounded([...said, ...(doc ? leftOut(doc) : [])]),
     pictures: taken.pictures,
   }
 }

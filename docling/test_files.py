@@ -15,6 +15,8 @@ import unittest.mock as mock
 import zipfile
 from types import SimpleNamespace
 
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server  # noqa: E402
 
@@ -113,6 +115,69 @@ class PagesTest(unittest.TestCase):
         self.assertIn("DOCLING_MAX_PAGES", said)
         reason("a.pdf", pdf(["one"]), c, max_pages=server.MAX_PAGES + 1)
         self.assertEqual(c.asked["max_num_pages"], server.MAX_PAGES)
+
+
+class WarningsTest(unittest.TestCase):
+    def convert(self, failed=(), count=4, **kw):
+        """Four pages asked of a PDF: one with a text, one that failed, one
+        with nothing on it, one with a picture that has no file."""
+        from docling.datamodel.base_models import InputFormat
+        from docling_core.types.doc import BoundingBox, DocItemLabel, DoclingDocument, ProvenanceItem, Size
+
+        def on(page):
+            return ProvenanceItem(page_no=page, bbox=BoundingBox(l=0, t=0, r=9, b=9), charspan=(0, 1))
+
+        doc = DoclingDocument(name="a")
+        for n in range(1, 5):
+            doc.add_page(page_no=n, size=Size(width=600, height=800))
+        doc.add_text(DocItemLabel.TEXT, "Prune in March", prov=on(1))
+        doc.add_picture(prov=on(4))
+        result = SimpleNamespace(document=doc, status=SimpleNamespace(name="PARTIAL_SUCCESS"), errors=[SimpleNamespace(page_no=n) for n in failed], input=SimpleNamespace(format=InputFormat.PDF, page_count=count))
+        args = dict(pictures=True, max_pages=None) | kw
+        with mock.patch.object(server, "converter", lambda *a, **k: SimpleNamespace(convert=lambda *a, **k: result)):
+            return server.convert_sync("a.pdf", pdf(["x"] * 4), 1 << 20, True, args["pictures"], args["max_pages"], 2.0, "pypdfium", None, False)[0]["warnings"]
+
+    def test_pages_and_pictures(self):
+        self.assertEqual(self.convert(failed=[2]), [
+            "left out: page 2, which could not be read",
+            "nothing found on page 3: blank, or not readable",
+            "left out: 1 picture or drawing that could not become an image file",
+        ])
+
+    def test_pages_docling_does_not_give(self):
+        self.assertEqual(self.convert(count=6)[0], "left out: pages 5-6, which could not be read")
+
+    def test_what_was_not_asked_is_not_said(self):
+        self.assertEqual(self.convert(count=9, max_pages=4, pictures=False), ["nothing found on pages 2-3: blank, or not readable"])
+
+
+class TiffTest(unittest.TestCase):
+    """A TIFF goes to docling as it is, but for one of 32 bits a sample."""
+
+    def call(self, *pages, **settings):
+        """What docling is given, or the reason of a failure."""
+        given = []
+
+        def convert_sync(name, source, *args):
+            given.append((name, pathlib.Path(source).name, pathlib.Path(source).read_bytes()[:5]))
+            return {"markdown": "", "title": "", "pages": 1, "tables": 0, "pictures": [], "warnings": []}, []
+
+        buf = io.BytesIO()
+        pages[0].save(buf, "TIFF", save_all=True, append_images=pages[1:])
+        f = {"name": "scan.tif", "data": base64.b64encode(buf.getvalue()).decode()}
+        with mock.patch.object(server, "convert_sync", convert_sync):
+            r = asyncio.run(server.call_tool("convert", {"file": f} | settings))
+        return r.content[0].text if r.is_error else given[0]
+
+    def test_the_file_docling_reads(self):
+        self.assertEqual(self.call(Image.new("1", (8, 8)), Image.new("I;16", (8, 8)))[:2], ("scan.tif", "scan.tif"))
+        self.assertEqual(self.call(Image.new("L", (8, 8)), Image.new("F", (8, 8))), ("scan.tif", "image.pdf", b"%PDF-"))
+
+    def test_past_the_limit(self):
+        with mock.patch.object(server, "MAX_PAGES", 2):
+            three = [Image.new("F", (8, 8))] * 3
+            self.assertIn("scan.tif has 3 pages, sheets or slides, more than the 2 converted at most", self.call(*three))
+            self.assertEqual(self.call(*three, max_pages=1)[1], "image.pdf")
 
 
 class PdfTest(unittest.TestCase):

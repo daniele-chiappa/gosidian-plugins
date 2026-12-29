@@ -5,6 +5,52 @@ The changes of the `docling-rs` plugin, newest first. A tag
 `ghcr.io/daniele-chiappa/gosidian-docling-rs:X.Y.Z`, and its release notes
 are its section here.
 
+## [0.4.0] — 2026-12-29
+
+The manifest changes: accept it again (`gosidian plugin show docling-rs`, then
+`gosidian plugin accept docling-rs <sha>`).
+
+### Added
+- **`warnings` in the result: what the markdown leaves out**, in a few short
+  lines: the pages of a PDF or a picture that could not be read, or gave
+  nothing, the hidden sheets, slides and text, the comments, the pictures
+  and drawings that could not become an image file. They were left out
+  without a word. Empty, nothing was. The manifest's description of the
+  output has it. So are three things docling-rs passes over: the values of
+  a PDF's form, the speaker notes of a ppt, and a page the PDF names but
+  does not hold. The pages after such a one keep their numbers, which were
+  one less in `pictures`.
+- **`warnings` from the page that converts in the browser**, with the same
+  words, for gosidian to show before the note is made. A gosidian without a
+  place for them ignores them.
+- **The footnotes and endnotes of a Word document**, as markdown's: `[^1]`
+  where the text calls one, `[^e1]` for an endnote, and their text at the
+  end. They were lost without a word. In the browser too. A doc's
+  and an odt's come at the end of the text, because docling-rs does not say
+  where they are called; an rtf's it does not read, and `warnings` counts
+  them.
+- **TIFF** (`tif`, `tiff`), every page of it: a fax, a scan of many pages.
+  docling-rs reads the first one alone, so it is given a PDF of them.
+- **docm and dotx**, a Word document with macros and a template: read as
+  the docx they hold. The macros are neither run nor read: docling-rs is
+  given the document without them, under a docx's name too.
+- **`image_as_pdf`**, a setting of `convert`, off by default: a PNG or a JPG
+  goes to docling-rs as the page of a PDF. From a picture it often reads
+  the first column of a scanned table alone; from the same picture in a PDF,
+  all of them. On 24 invented invoices the words found go from 55% to 89%,
+  in half the time.
+
+### Changed
+- **A PDF of more than `CONVERT_MAX_PAGES` pages (200) fails**, as in the
+  docling plugin, and says what to do: it was cut at the limit without a
+  word. `max_pages` still converts the first ones, and one above the limit
+  counts as not given.
+- **Tracked changes read as accepted**, as in the docling plugin: what a doc
+  or an rtf had deleted was in its markdown, next to what replaced it. A
+  docx no longer leaves an empty row where one was deleted, and an odt was
+  read so already. An rtf called .doc is read as the rtf it is. In the
+  browser too, for a docx.
+
 ## [0.3.0] — 2026-12-28
 
 docling.rs 2.117.3 in place of 2.89.1, on the server and in the browser.

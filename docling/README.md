@@ -15,7 +15,7 @@ base64, which works as before, up to `DOCLING_MAX_BYTES`.
 
 | Setting | | |
 |---|---|---|
-| `file` | required | the document, a vault path: an attachment or a file of the IN folder (pdf, docx, xlsx, pptx, html, png, jpg, doc, xls, ppt, rtf, odt, ods, odp) |
+| `file` | required | the document, a vault path: an attachment or a file of the IN folder (pdf, docx, docm, dotx, xlsx, pptx, html, png, jpg, tiff, doc, xls, ppt, rtf, odt, ods, odp) |
 | `ocr` | `true` | read the text of scanned pages and pictures |
 | `pictures` | `true` | give back the pictures as files |
 | `max_pages` | | convert the first pages (sheets, slides) only; without it a document past `DOCLING_MAX_PAGES` fails, it is not cut |
@@ -54,7 +54,9 @@ result says the way taken, `office_used` (`native` or `pdf`), and
 its 30 figures, under a third`, `no figures`, `office: pdf`. Through PDF,
 about a second a page. Presentations go slide by slide since 0.4.0 (below),
 and with `slides: false` through PDF, as pptx with `office: native`.
-Spreadsheets (xls, ods, xlsx) go to xlsx, which docling reads as tables.
+A docm and a dotx are read as the docx they hold: the macros are neither
+run nor read. Spreadsheets (xls, ods, xlsx) go to xlsx, which docling reads
+as tables.
 The image has fonts for Latin, Greek, Cyrillic, Arabic and Hebrew (DejaVu,
 Liberation) and for Chinese, Japanese and Korean (Noto CJK, since 0.4.1):
 a document in another script (Thai, the Indic ones) comes out of the PDF
@@ -119,16 +121,29 @@ headings. `pdf_backend: docling` brings docling-parse back for a document.
 Output: `markdown` (a picture is `![caption](fig-N.png)`; in a table's
 cell, on its line), `title` (of a presentation, its first slide's),
 `pages` (of a presentation, its slides), `tables`, `pictures` (`name`,
-`page`, `caption`), for a document `office` concerns `office_used` and
-`office_reason`, and from gosidian `files` (`name`, `path`, `mime`,
-`markdown`).
+`page`, `caption`), `warnings`, for a document `office` concerns
+`office_used` and `office_reason`, and from gosidian `files` (`name`,
+`path`, `mime`, `markdown`).
+
+**Footnotes and endnotes** of a Word document (a docx, and a doc, an odt or
+an rtf that LibreOffice makes one of) are markdown's: `[^1]` where the
+text calls one, `[^e1]` for an endnote, and their text at the end,
+`[^1]: …`. Through PDF they stay where the page prints them.
+
+**What is left out** comes in `warnings`, a few short lines: the pages of a
+PDF or a picture that could not be read, or gave nothing (a blank page does
+too), the hidden sheets, slides and text, the comments, the pictures and
+drawings that could not become an image file (not a chart whose numbers are
+there as a table). Empty, nothing was. What a setting leaves out
+is not said (the pages past `max_pages`, the pictures with `pictures:
+false`, the lines on more than half the slides), nor headers and footers.
 
 ## Running it
 
 ```yaml
 services:
   gosidian-docling:
-    image: ghcr.io/daniele-chiappa/gosidian-docling:0.5.14
+    image: ghcr.io/daniele-chiappa/gosidian-docling:0.6.0
     restart: unless-stopped
     environment:
       GOSIDIAN_PLUGIN_TOKEN: ${DOCLING_TOKEN:?}
@@ -158,8 +173,9 @@ the other, not through a proxy in front of gosidian.
 
 Versions 0.2.0 (`file_refs`, `network`), 0.3.0 (`pdf_backend`,
 `office`, the office kinds), 0.4.0 (`slides`, `notes`, `slide_label`,
-`notes_label`) and 0.5.0 (`office: auto`, `picture_text`, `office_used`,
-`office_reason`) change the manifest: the owner accepts it again,
+`notes_label`), 0.5.0 (`office: auto`, `picture_text`, `office_used`,
+`office_reason`) and 0.6.0 (`warnings`, tif, tiff, docm and dotx) change the
+manifest: the owner accepts it again,
 `gosidian plugin show docling` then `gosidian plugin accept docling
 <sha>`. The
 image of 0.3.0 is about 600 MB larger, for LibreOffice.
@@ -167,7 +183,7 @@ image of 0.3.0 is about 600 MB larger, for LibreOffice.
 ## Building
 
 ```bash
-docker build --build-arg VERSION=0.5.14 -t gosidian-docling:0.5.14 docling/
+docker build --build-arg VERSION=0.6.0 -t gosidian-docling:0.6.0 docling/
 ```
 
 The image is built for amd64 only (about 3.5 GB unpacked, 1.6 GB to

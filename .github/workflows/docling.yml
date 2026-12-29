@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Compile
-        run: docker run --rm -v "$PWD/docling:/src:ro" python:3.12-slim python -X pycache_prefix=/tmp -m py_compile /src/server.py
+        run: docker run --rm -v "$PWD/docling:/src:ro" python:3.12-slim python -X pycache_prefix=/tmp -m py_compile /src/server.py /src/documents.py
 
       - name: Test the slides, the Word documents and the text of pictures
         # Decks and docx made by the tests with python-pptx and python-docx,

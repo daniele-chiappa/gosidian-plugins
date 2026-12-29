@@ -4,6 +4,40 @@ The changes of the `docling` plugin, newest first. A tag
 `docling/vX.Y.Z` publishes `ghcr.io/daniele-chiappa/gosidian-docling:X.Y.Z`,
 and its release notes are its section here.
 
+## [0.6.0] — 2026-12-29
+
+The manifest changes: accept it again (`gosidian plugin show docling`, then
+`gosidian plugin accept docling <sha>`).
+
+### Added
+- **`warnings` in the result: what the markdown leaves out**, in a few short
+  lines: the pages of a PDF or a picture that could not be read, or gave
+  nothing, the hidden sheets, slides and text, the comments, the pictures
+  and drawings that could not become an image file. They were left out
+  without a word. Empty, nothing was. The manifest's description of the
+  output has it.
+- **The footnotes and endnotes of a Word document**, as markdown's: `[^1]`
+  where the text calls one, `[^e1]` for an endnote, and their text at the
+  end. They were lost without a word. A doc, an odt or an rtf read native has
+  them too.
+- **TIFF** (`tif`, `tiff`), every page of it: a fax, a scan of many pages.
+  One of 32 bits a sample, from a microscope or a photo program, is brought
+  to 8 first, or docling would read it black.
+- **docm and dotx**, a Word document with macros and a template: read as
+  the docx they hold, and so under a docx's name, where they failed. The
+  macros are neither run nor read.
+
+### Changed
+- LibreOffice 26.8.4 from trixie-backports (was 26.8.3), with the
+  libexttextcat of the backports.
+
+### Security
+- **filelock** 4.2.4 → 4.3.3, which torch and huggingface-hub bring: thirty
+  advisories, medium and low
+  ([GHSA-c7vg-7rqj-fjhq](https://github.com/advisories/GHSA-c7vg-7rqj-fjhq)
+  among them), on locks in a folder another local user can write. The image
+  has one user and its models inside.
+
 ## [0.5.14] — 2026-12-28
 
 The manifest is the same but for the version.

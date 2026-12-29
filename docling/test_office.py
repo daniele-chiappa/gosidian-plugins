@@ -26,7 +26,9 @@ from docx.shared import Cm
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import documents  # noqa: E402
 import server  # noqa: E402
+from test_documents import NOTES, kind_of_main, with_macros  # noqa: E402
 
 NS = (
     'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -275,7 +277,7 @@ class RouteTest(unittest.TestCase):
         def convert_sync(name, source, *args):
             self.read = pathlib.Path(source).suffix if not isinstance(source, bytes) else "bytes"
             self.args = args
-            return {"markdown": "x\n", "title": "", "pages": 1, "tables": 0, "pictures": []}, []
+            return {"markdown": "x\n", "title": "", "pages": 1, "tables": 0, "pictures": [], "warnings": []}, []
 
         for target, value in (("SOFFICE", "/usr/bin/soffice"), ("office_convert", office_convert), ("convert_sync", convert_sync)):
             patcher = mock.patch.object(server, target, value)
@@ -303,6 +305,14 @@ class RouteTest(unittest.TestCase):
         self.assertEqual((got["office_used"], got["office_reason"]), ("pdf", "drawings over 1 of its 1 figures"))
         self.assertEqual(self.calls, [(".docx", "pdf")])
         self.assertEqual(self.read, ".pdf")
+
+    def test_the_comments_a_pdf_does_not_print_are_said(self):
+        d = Document(io.BytesIO(arrows()))
+        d.add_comment(d.paragraphs[0].runs or [d.paragraphs[0].add_run("x")], text="Which way?", author="A reader")
+        for name in ("coulter.docx", "coulter.DOCX", "coulter.doc"):
+            got = self.call(name, save(d))
+            self.assertEqual((got["office_used"], got["warnings"]), ("pdf", ["left out: 1 comment"]), name)
+        self.assertEqual(self.call("coulter.docx", arrows())["warnings"], [])
 
     def test_auto_turns_a_doc_into_docx_first(self):
         got = self.call("coulter.doc", arrows())
@@ -498,6 +508,57 @@ class NativeTest(unittest.TestCase):
         self.assertRegex(md, r"(?m)^###### Introduzione$")
         self.assertRegex(md, r"(?m)^#+ Safety$")
 
+    def test_the_notes_come_back_to_their_places(self):
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter
+
+        with mock.patch.object(server, "SOFFICE", "/usr/bin/soffice"), \
+                mock.patch.object(server, "converter", lambda *a, **k: DocumentConverter(allowed_formats=[InputFormat.DOCX])):
+            r = asyncio.run(server.call_tool("convert", {"file": {"name": "hedge.docx", "data": base64.b64encode(NOTES).decode()}}))
+        self.assertFalse(r.is_error, r.content)
+        self.assertEqual(r.structured_content["markdown"], "\n\n".join([
+            "**Hedge[^1]** is cut in March.[^2]",
+            "Feed it.[^e1]",
+            "[^1]: Any hedge.",
+            "    Of 2\\_3 years.",
+            "[^2]: Not in a frost.",
+            "[^e1]: With compost.",
+        ]) + "\n")
+        self.assertEqual(r.structured_content["warnings"], [])
+
+    def test_with_macros_and_a_template(self):
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter
+
+        for name, data in (("hedge.docm", with_macros(NOTES)), ("hedge.docx", with_macros(NOTES)), ("hedge.dotx", kind_of_main(NOTES, documents.WORD_MAIN[2]))):
+            with self.subTest(name), mock.patch.object(server, "SOFFICE", "/usr/bin/soffice"), \
+                    mock.patch.object(server, "converter", lambda *a, **k: DocumentConverter(allowed_formats=[InputFormat.DOCX])):
+                r = asyncio.run(server.call_tool("convert", {"file": {"name": name, "data": base64.b64encode(data).decode()}}))
+                self.assertFalse(r.is_error, r.content)
+                self.assertTrue(r.structured_content["markdown"].startswith("**Hedge[^1]** is cut in March.[^2]"))
+                self.assertEqual(r.structured_content["office_used"], "native")
+        for data, said in ((b"PK and no more", "damaged or cut short"), (b"no document", "not a docm")):
+            r = asyncio.run(server.call_tool("convert", {"file": {"name": "a.docm", "data": base64.b64encode(data).decode()}}))
+            self.assertIn(said, r.content[0].text)
+
+    def test_what_is_left_out_is_said(self):
+        """The comments of a Word document are not in its markdown; a
+        drawing without its picture file is one that cannot be read."""
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter
+
+        d = Document()
+        p = d.add_paragraph("Grease the chain every spring.")
+        with mock.patch.object(server, "SOFFICE", "/usr/bin/soffice"), \
+                mock.patch.object(server, "converter", lambda *a, **k: DocumentConverter(allowed_formats=[InputFormat.DOCX])):
+            for comments, said in ((0, []), (1, ["left out: 1 comment"]), (2, ["left out: 2 comments"])):
+                if comments:
+                    d.add_comment(p.runs, text="Which grease?", author="A reader", initials="AR")
+                r = asyncio.run(server.call_tool("convert", {"file": {"name": "chain.docx", "data": base64.b64encode(save(d)).decode()}}))
+                self.assertFalse(r.is_error, r.content)
+                self.assertEqual(r.structured_content["warnings"], said)
+                self.assertNotIn("Which grease", r.structured_content["markdown"])
+
 
 # The text inside a picture --------------------------------------------------
 
@@ -550,6 +611,7 @@ class PictureTextTest(unittest.TestCase):
     def test_the_labels_under_the_picture(self):
         result, files = self.convert(page_doc(SIGNS))
         self.assertEqual(len(files), 1)
+        self.assertEqual(result["warnings"], [])
         self.assertEqual(result["markdown"], "\n\n".join([
             "## Warning signs",
             "![](fig-1.png)",

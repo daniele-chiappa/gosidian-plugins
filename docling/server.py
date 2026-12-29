@@ -54,7 +54,6 @@ import ctypes
 import email
 import hashlib
 import hmac
-import html
 import io
 import json
 import logging
@@ -82,7 +81,10 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-VERSION = os.environ.get("PLUGIN_VERSION", "0.5.14")
+import documents
+from documents import ConvertError, md_line, md_text, one_line
+
+VERSION = os.environ.get("PLUGIN_VERSION", "0.6.0")
 TOKEN = os.environ.get("GOSIDIAN_PLUGIN_TOKEN", "")
 MAX_BYTES = int(os.environ.get("DOCLING_MAX_BYTES", str(20 << 20)))
 MAX_REF_BYTES = int(os.environ.get("DOCLING_MAX_REF_BYTES", str(512 << 20)))
@@ -100,12 +102,16 @@ log = logging.getLogger("gosidian-docling")
 KINDS = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "docm": "application/vnd.ms-word.document.macroEnabled.12",
+    "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "html": "text/html",
     "png": "image/png",
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
 }
 
 # The kinds LibreOffice turns into one docling reads, when it is there: to
@@ -126,7 +132,7 @@ if SOFFICE:
 # The documents office concerns: the Word ones, read as docx or through
 # PDF (office: auto looks at their drawings), and the presentations with
 # slides: false, through PDF or as pptx.
-WORD = {"doc", "docx", "odt", "rtf"}
+WORD = {"doc", "docx", "docm", "dotx", "odt", "rtf"}
 OFFICE_MODES = ("auto", "pdf", "native")
 
 # A file's name holds 255 bytes, and LibreOffice's copy has a longer kind:
@@ -201,6 +207,8 @@ CONVERT_OUTPUT = {
                 "properties": {"name": {"type": "string"}, "page": {"type": "integer"}, "caption": {"type": "string"}},
             },
         },
+        "warnings": {"type": "array", "items": {"type": "string"},
+                     "description": f"What the markdown leaves out, in words, at most {documents.WARNINGS_MAX}: pages that could not be read or gave nothing, hidden sheets, slides and text, comments, pictures without a file. Empty when nothing was."},
         "office_used": {"type": "string", "enum": ["native", "pdf"],
                         "description": "A document that office concerns: read as docx or pptx (native), or through PDF (pdf)."},
         "office_reason": {"type": "string", "description": "Why it went that way."},
@@ -211,7 +219,7 @@ MANIFEST = {
     "name": "docling",
     "version": VERSION,
     "gosidian": 1,
-    "description": "Documents (" + ", ".join(sorted(k.upper() for k in KINDS if k != "jpeg")) + ") to markdown with docling, with the pictures they hold as PNG files.",
+    "description": "Documents (" + ", ".join(sorted(k.upper() for k in KINDS if k not in ("jpeg", "tif"))) + ") to markdown with docling, with the pictures they hold as PNG files.",
     "nodes": [
         {
             "name": "convert",
@@ -258,10 +266,6 @@ CONVERT_TOOL_INPUT = {
         "notes_label": {"type": "string", "maxLength": 40},
     },
 }
-
-
-class ConvertError(Exception):
-    """A document the plugin cannot convert, said to the caller."""
 
 
 # The converters in memory, the last used at the end. Each holds docling's
@@ -647,6 +651,15 @@ def accepted(xml: bytes) -> bytes:
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
+def word_source(path: pathlib.Path, name: str, into: str) -> pathlib.Path:
+    """A docx as it is; one with macros or a template, under its own name or
+    a docx's, as a plain docx without them: docling's reader takes no other."""
+    made = documents.plain_word(path, into)
+    if made is None and path.suffix.lower() != ".docx":
+        raise ConvertError(why_not(name, path) or f"{name}: not a Word document, whatever its name says")
+    return made or path
+
+
 def office_source(path: pathlib.Path, ext: str, office: str, into: str) -> tuple[pathlib.Path, str, str]:
     """The file docling reads for a Word document, or a presentation read
     without slides, as office says (auto, pdf, native), made by LibreOffice
@@ -671,16 +684,6 @@ def office_source(path: pathlib.Path, ext: str, office: str, into: str) -> tuple
     if pdf:
         return office_convert(path if docx is made else docx, into, "pdf"), "pdf", reason
     return docx, "native", reason
-
-
-def one_line(text: str) -> str:
-    return " ".join((text or "").split())
-
-
-def md_text(text: str) -> str:
-    """A slide's title or a line of its notes in markdown, escaped as docling
-    escapes the text it writes."""
-    return html.escape(re.sub(r"(?<!\\)_", r"\_", one_line(text)), quote=False)
 
 
 def slide_placeholders(source) -> dict[int, set[str]]:
@@ -762,19 +765,6 @@ def slides_markdown(doc, source, notes: bool, slide_label: str, notes_label: str
                 lines[0] = f"**{md_text(notes_label)}**: {lines[0]}"
             out.append("\n>\n".join("> " + x for x in lines))
     return "\n\n".join(out), next((t for t in titles.values() if t), "")
-
-
-def md_line(text: str) -> str:
-    """A line of a picture's text in markdown: escaped as docling escapes
-    its text, and not read as a heading, a list item or a rule."""
-    s = md_text(text)
-    m = re.match(r"(#{1,6}|[-+*]|\d{1,9}[.)])(?=\s|$)", s)
-    if m:
-        mark = m.group(1)
-        s = (mark[:-1] + "\\" + mark[-1] if mark[0].isdigit() else "\\" + mark) + s[len(mark):]
-    elif re.fullmatch(r"[-=_*](?: *[-=_*]){2,}", s):
-        s = "\\" + s
-    return s
 
 
 def _xy_gaps(boxes: list, lo: int, hi: int) -> tuple[list, list[float]]:
@@ -1120,9 +1110,25 @@ def why_not(name: str, source) -> str:
         return ""
     if ext == "pdf":
         return f"{name}: not a PDF, whatever its name says"
-    if ext in ("docx", "xlsx", "pptx") and not zipfile.is_zipfile(io.BytesIO(data)):
+    if ext in ("docx", "docm", "dotx", "xlsx", "pptx") and not zipfile.is_zipfile(io.BytesIO(data)):
         return f"{name}: the document is damaged or cut short: save it again" if data.startswith(b"PK") else f"{name}: not a {ext}, whatever its name says"
     return ""
+
+
+def too_many(name: str, pages: int) -> ConvertError:
+    return ConvertError(f"{name} has {pages} pages, sheets or slides, more than the {MAX_PAGES} converted at most "
+                        "(DOCLING_MAX_PAGES): split it, raise the limit, or ask for the first ones with max_pages")
+
+
+def tiff_source(path: pathlib.Path, name: str, into: str, max_pages: int | None) -> pathlib.Path:
+    """The file docling reads for a TIFF: itself, or a PDF of its pages in
+    the folder into for one of 32 bits a sample, which docling reads as
+    black."""
+    first = max_pages or MAX_PAGES
+    pages, deep = documents.image_pages(path, name, first)
+    if max_pages is None and pages > MAX_PAGES:
+        raise too_many(name, pages)
+    return documents.image_pdf(path, name, into, min(pages, first)) if deep else path
 
 
 def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, max_pages: int | None, scale: float, backend: str = "pypdfium", slides: dict | None = None, picture_text: bool = True) -> tuple[dict, list[tuple[str, bytes]]]:
@@ -1153,21 +1159,25 @@ def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, ma
         errors = "; ".join(str(e.error_message) for e in (result.errors or [])) or result.status.name
         many = re.search(r"Document has (\d+) pages, exceeding", errors)
         if many:
-            raise ConvertError(f"{name} has {many.group(1)} pages, sheets or slides, more than the {MAX_PAGES} converted at most "
-                               "(DOCLING_MAX_PAGES): split it, raise the limit, or ask for the first ones with max_pages")
+            raise too_many(name, int(many.group(1)))
         raise ConvertError(why_not(name, raw) or f"docling could not convert {name}: {errors}")
 
     flatten_deep_headings(doc)
+    laid_out = getattr(getattr(result, "input", None), "format", None) in (InputFormat.PDF, InputFormat.IMAGE)
+    said = documents.left_out(doc)
+    if laid_out:
+        asked = min(getattr(result.input, "page_count", 0), max_pages or MAX_PAGES)
+        said += documents.lost_pages(doc, asked, {e.page_no for e in getattr(result, "errors", None) or [] if e.page_no}, ocr)
     title = None
     if slides is not None:
         md, title = slides_markdown(doc, raw, **slides)
     else:
         md = doc.export_to_markdown(image_mode=ImageRefMode.PLACEHOLDER, image_placeholder=PLACEHOLDER)
     # Only the pages docling lays out keep the text inside their pictures.
-    paged = picture_text and getattr(getattr(result, "input", None), "format", None) in (InputFormat.PDF, InputFormat.IMAGE)
+    paged = picture_text and laid_out
     files: list[tuple[str, bytes]] = []
     shown: list[dict] = []
-    tables = 0
+    tables = dropped = 0
     parts = md.split(PLACEHOLDER)
     out = [parts[0]]
     n = 0
@@ -1179,12 +1189,14 @@ def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, ma
         if n + 1 >= len(parts):
             break  # a picture the markdown does not show
         n += 1
-        caption = item.caption_text(doc) or ""
+        caption = documents.unmarked(item.caption_text(doc))
         ref = ""
         done = "".join(out)
         in_cell = done[done.rfind("\n") + 1 :].lstrip().startswith("|")
         img = item.get_image(doc) if pictures else None
-        if img is not None:
+        if img is None:
+            dropped += pictures and documents.missed(item)
+        else:
             fname = f"fig-{len(files) + 1}.png"
             buf = io.BytesIO()
             img.save(buf, format="PNG")
@@ -1213,12 +1225,17 @@ def convert_sync(name: str, source, size_cap: int, ocr: bool, pictures: bool, ma
             if label is not None and str(getattr(label, "value", label)) in ("title", "section_header"):
                 title = getattr(item, "text", None)
                 break
+    md = re.sub(r"\n{3,}", "\n\n", "".join(out)).strip() + "\n"
+    if not laid_out:
+        md, notes_said = documents.place_notes(md, *documents.take_notes(doc))
+        said += notes_said
     return {
-        "markdown": re.sub(r"\n{3,}", "\n\n", "".join(out)).strip() + "\n",
-        "title": title or "",
+        "markdown": md,
+        "title": documents.unmarked(title),
         "pages": len(doc.pages),
         "tables": tables,
         "pictures": shown,
+        "warnings": documents.bounded(said + documents.lost_pictures(dropped)),
     }, files
 
 
@@ -1392,7 +1409,7 @@ async def call_tool(name: str, arguments: dict):
                     got = arguments.get(key)
                     slides[key] = got[:40] if isinstance(got, str) else default
             way = None
-            if ext in WORD or (ext in SLIDES and slides is None) or ext in OFFICE or ext == "xlsx":
+            if ext in WORD or (ext in SLIDES and slides is None) or ext in OFFICE or ext in ("xlsx", "tif", "tiff"):
                 if tmp is None:
                     tmp = tempfile.mkdtemp(prefix="docling-")
                 if isinstance(source, bytes):
@@ -1401,24 +1418,34 @@ async def call_tool(name: str, arguments: dict):
                     source = path
                 if ext in ("doc", "xls", "ppt"):
                     source = await anyio.to_thread.run_sync(older_document, pathlib.Path(source), fname, ext)
+                if ext in ("docx", "docm", "dotx"):
+                    source = await anyio.to_thread.run_sync(word_source, pathlib.Path(source), fname, tmp)
+                    ext = "docx"
                 if pathlib.Path(source).suffix == ".html":
                     way = ("native", "a web page under another name")
                 elif ext in WORD or (ext in SLIDES and slides is None):
                     source, *way = await anyio.to_thread.run_sync(office_source, pathlib.Path(source), ext, office, tmp)
                 elif ext == "xlsx":
                     source = await anyio.to_thread.run_sync(counted, pathlib.Path(source), tmp)
+                elif ext in ("tif", "tiff"):
+                    source = await anyio.to_thread.run_sync(tiff_source, pathlib.Path(source), fname, tmp, max_pages)
                 else:  # a spreadsheet, or a presentation slide by slide
                     source = await anyio.to_thread.run_sync(office_convert, pathlib.Path(source), tmp, OFFICE[ext][0])
+                if pathlib.Path(source).suffix.lower() == ".docx":
+                    source = await anyio.to_thread.run_sync(documents.mark_notes, pathlib.Path(source), tmp)
             result, files = await anyio.to_thread.run_sync(convert_sync, fname, source, cap, ocr, pictures, max_pages, scale, backend, slides, picture_text)
             if way:
                 result["office_used"], result["office_reason"] = way
+                docx = next((p for p in pathlib.Path(tmp).rglob("*") if p.suffix.lower() == ".docx"), None) if way[0] == "pdf" else None
+                if docx:  # the document, or the one LibreOffice made of it on the way
+                    result["warnings"] = documents.bounded(documents.word_comments(docx) + result["warnings"])
                 log.info("%s went %s: %s", fname, *way)
     except ConvertError as e:
         return tool_error(str(e))
     finally:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
-    log.info("converted %s: %d pages, %d pictures", fname, result["pages"], len(files))
+    log.info("converted %s: %d pages, %d pictures, %d warnings", fname, result["pages"], len(files), len(result["warnings"]))
     content: list[types.ContentBlock] = [types.TextContent(type="text", text=result["markdown"])]
     for fn, blob in files:
         content.append(
